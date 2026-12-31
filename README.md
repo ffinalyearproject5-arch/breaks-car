@@ -39,7 +39,7 @@ This project demonstrates a servo-assisted mechanical emergency brake system for
 |---|---|---|---|---|---|---|
 | **Case 1** | ON | — | **Green solid ON** (Red OFF) | Engine sound (idle hum / higher pitch while driving) | Immediate stop | Rest angle (`0°` default) |
 | **Case 2** | OFF | OFF | **Red solid ON** (Green OFF) | **Short beep** (`70 ms` every `480 ms`) while moving or coasting; silent when parked | **Delayed stop (~1.8 s)** ramp-down / coast | Rest angle |
-| **Case 3** | OFF | ON | **Red & Green blink alternately** (one after the other) | **Long beep** (`200 ms` every `450 ms`) while moving + emergency double-beep on stop | **Immediate hard stop** | Rotates to brake angle (`90°` default) |
+| **Case 3** | OFF | ON | **Red & Green blink alternately** (one after the other) | **Long beep** (`200 ms` every `450 ms`) while moving + emergency double-beep on stop | **Immediate hard stop** | Rotates to brake angle (`50°` default; `0°` = no brake) |
 
 - **Blue LED (Wi-Fi):**
   - **Blinks** while searching or disconnected from Wi-Fi.

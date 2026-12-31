@@ -643,8 +643,8 @@ details[open] summary{color:#0f172a}
             <circle cx="28" cy="110" r="2.2" fill="#334155"/>
             <circle cx="302" cy="110" r="2.2" fill="#334155"/>
 
-            <!-- Servo angle sweep arc -->
-            <path id="servoSweepBg" d="M 61 24 A 34 34 0 0 1 95 58" fill="none" stroke="rgba(37,99,235,0.18)" stroke-width="4.5" stroke-linecap="round"/>
+            <!-- Servo angle sweep arc (0 deg -> 50 deg default) -->
+            <path id="servoSweepBg" d="M 61 24 A 34 34 0 0 1 87.0 36.1" fill="none" stroke="rgba(37,99,235,0.22)" stroke-width="4.5" stroke-linecap="round"/>
             <path id="servoSweepFill" d="M 61 24 A 34 34 0 0 1 61 24" fill="none" stroke="#0284c7" stroke-width="4.5" stroke-linecap="round"/>
 
             <!-- Machined Brake Rotor Disc -->
@@ -713,7 +713,7 @@ details[open] summary{color:#0f172a}
           <div class="mech-meta">
             <span>Servo: <strong id="servoDeg">0&deg;</strong></span>
             <span>Rest: <strong id="lblRest">0&deg;</strong></span>
-            <span>Brake: <strong id="lblBrake">90&deg;</strong></span>
+            <span>Brake: <strong id="lblBrake">50&deg;</strong></span>
           </div>
           <div class="mech-note">Default pushrod cutaway &mdash; paste your ChatGPT mechanism details to match your exact linkage.</div>
         </div>
@@ -732,7 +732,7 @@ details[open] summary{color:#0f172a}
           <summary><span>&#9881; Servo &amp; Braking Calibration</span><span style="font-size:.66rem">Expand &#9662;</span></summary>
           <div class="cfg-grid">
             <div class="field"><label>Servo Rest Angle (&deg;)</label><input type="number" id="cfgRest" min="0" max="180" value="0"></div>
-            <div class="field"><label>Servo Brake Angle (&deg;)</label><input type="number" id="cfgBrake" min="0" max="180" value="90"></div>
+            <div class="field"><label>Servo Brake Angle (&deg;)</label><input type="number" id="cfgBrake" min="0" max="180" value="50"></div>
             <div class="field"><label>Case 2 Delay (ms)</label><input type="number" id="cfgDelay" min="500" max="4000" step="100" value="1800"></div>
             <div class="field"><label>Case 3 Blink (ms)</label><input type="number" id="cfgBlink" min="150" max="1000" step="50" value="350"></div>
           </div>
@@ -774,7 +774,7 @@ const state = {
   curPwm: 0,
 
   restAngle: 0,
-  brakeAngle: 90,
+  brakeAngle: 50,
   servoAngle: 0,
   servoTarget: 0,
 
@@ -1008,6 +1008,8 @@ function applyEspStatus(d){
     state.speed = d.speed || state.speed;
     state.restAngle = d.restAngle ?? state.restAngle;
     state.brakeAngle = d.brakeAngle ?? state.brakeAngle;
+    q('lblRest').innerHTML = state.restAngle + '&deg;';
+    q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
     setServoTarget(d.servoAngle ?? state.servoTarget);
     if (d.event) log('[ESP32] ' + d.event);
   }
@@ -1217,7 +1219,7 @@ function sendCmd(cmd){
 
 function applyCfg(){
   state.restAngle = Math.max(0, Math.min(180, +q('cfgRest').value || 0));
-  state.brakeAngle = Math.max(0, Math.min(180, +q('cfgBrake').value || 90));
+  state.brakeAngle = Math.max(0, Math.min(180, +q('cfgBrake').value || 50));
   state.stopDelayMs = Math.max(500, Math.min(4000, +q('cfgDelay').value || 1800));
   state.blinkMs = Math.max(150, Math.min(1500, +q('cfgBlink').value || 350));
   q('lblRest').innerHTML = state.restAngle + '&deg;';
