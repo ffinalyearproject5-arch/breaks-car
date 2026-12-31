@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Mechanical Emergency Brake Assist — Interactive Telemetry Studio</title>
+<style>
+:root{
+  --bg:#f4f7fb;--panel:rgba(255,255,255,0.94);--panel2:#ffffff;
+  --border:#dbe4f0;--border-hi:#94a3b8;
+  --text:#0f172a;--muted:#52637d;
+  --red:#dc2626;--green:#16a34a;--blue:#2563eb;--amber:#d97706;--cyan:#0284c7;
+  --accent:var(--green);
+  --glow-rgb:22,163,74;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{
+  margin:0;padding:0;width:100%;height:100%;overflow:hidden;
+  background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+  font-feature-settings:"tnum" 1;
+}
+body[data-case="1"]{--accent:#16a34a;--glow-rgb:22,163,74}
+body[data-case="2"]{--accent:#dc2626;--glow-rgb:220,38,38}
+body[data-case="3"]{--accent:#d97706;--glow-rgb:217,119,6}
+
+/* App Shell: Crisp White Full-screen on both PC and Mobile */
+.shell{
+  display:grid;width:100vw;height:100dvh;
+  grid-template-rows:auto auto 1fr;grid-template-columns:1fr;
+  overflow:hidden;position:relative;
+  background:
+    radial-gradient(ellipse 65% 45% at 30% 0%,rgba(var(--glow-rgb),0.09),transparent 70%),
+    radial-gradient(ellipse 50% 40% at 90% 100%,rgba(37,99,235,0.06),transparent 70%),
+    var(--bg);
+  transition:background .35s ease;
+}
+
+/* Bold, Big Top ESP32 Signal & Personal IP Bar (Light Theme) */
+.signal-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 16px;
+  border-bottom:2.5px solid var(--border);
+  background:#ffffff;
+  z-index:9;flex-wrap:wrap;
+  transition:background .25s,border-color .25s,box-shadow .25s;
+}
+.signal-bar.st-connected{
+  border-bottom-color:#16a34a;
+  background:linear-gradient(90deg,#ecfdf5,#f0fdf4 55%,#ffffff);
+  box-shadow:0 4px 18px rgba(22,163,74,.14);
+}
+.signal-bar.st-searching{
+  border-bottom-color:#d97706;
+  background:linear-gradient(90deg,#fffbeb,#fef9c3 50%,#ffffff);
+  box-shadow:0 4px 18px rgba(217,119,6,.15);
+}
+.signal-bar.st-disconnected{
+  border-bottom-color:#dc2626;
+  background:linear-gradient(90deg,#fef2f2,#fff1f2 55%,#ffffff);
+  box-shadow:0 4px 18px rgba(220,38,38,.14);
+}
+.sig-left{display:flex;align-items:center;gap:11px;min-width:0}
+.sig-bars{display:inline-flex;align-items:flex-end;gap:3px;height:20px}
+.sig-bars i{display:block;width:4px;border-radius:2px;background:#cbd5e1;transition:.2s}
+.sig-bars i:nth-child(1){height:6px}
+.sig-bars i:nth-child(2){height:11px}
+.sig-bars i:nth-child(3){height:15px}
+.sig-bars i:nth-child(4){height:20px}
+.st-connected .sig-bars i{background:#16a34a;box-shadow:0 0 6px rgba(22,163,74,.4)}
+.st-searching .sig-bars i{animation:sigPulse 1.1s infinite ease-in-out}
+.st-searching .sig-bars i:nth-child(2){animation-delay:.15s}
+.st-searching .sig-bars i:nth-child(3){animation-delay:.3s}
+.st-searching .sig-bars i:nth-child(4){animation-delay:.45s}
+@keyframes sigPulse{0%,100%{background:#cbd5e1}50%{background:#d97706;box-shadow:0 0 6px rgba(217,119,6,.5)}}
+.st-disconnected .sig-bars i{background:rgba(220,38,38,.32)}
+.sig-main{display:flex;flex-direction:column;line-height:1.12}
+.sig-title{font-size:1.05rem;font-weight:900;letter-spacing:.55px;text-transform:uppercase;color:#0f172a}
+.st-connected .sig-title{color:#15803d}
+.st-searching .sig-title{color:#b45309}
+.st-disconnected .sig-title{color:#b91c1c}
+.sig-sub{font-size:.69rem;color:#475569;font-weight:600;margin-top:2px}
+/* LIVE <-> SIMULATION Two-Way Segmented Toggle */
+.data-toggle{
+  display:inline-flex;align-items:center;padding:3px;border-radius:999px;
+  background:#e2e8f0;border:1px solid #cbd5e1;
+  gap:2px;flex-shrink:0;
+}
+.dt-btn{
+  border:none;background:transparent;color:#475569;
+  font-size:.71rem;font-weight:800;letter-spacing:.5px;
+  padding:5px 12px;border-radius:999px;cursor:pointer;font-family:inherit;
+  display:inline-flex;align-items:center;gap:5px;transition:.18s ease;
+}
+.dt-btn:hover{color:#0f172a}
+.dt-btn.active-live{
+  background:linear-gradient(180deg,#22c55e,#16a34a);color:#fff;
+  box-shadow:0 2px 10px rgba(22,163,74,.38);
+}
+.dt-btn.active-sim{
+  background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;
+  box-shadow:0 2px 10px rgba(37,99,235,.38);
+}
+.dt-dot{width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.9}
+.demo-btn{
+  width:100%;margin-top:9px;padding:9px 11px;border-radius:11px;
+  border:1.5px dashed #0284c7;background:#f0f9ff;
+  color:#0369a1;font-size:.74rem;font-weight:750;cursor:pointer;font-family:inherit;
+  transition:.15s;
+}
+.demo-btn:hover{background:#e0f2fe;border-color:#0369a1}
+.demo-btn.running{border-style:solid;border-color:#d97706;color:#92400e;background:#fffbeb}
+.https-warn{
+  display:none;background:#fef3c7;border-bottom:1.5px solid #f59e0b;
+  color:#78350f;font-size:.7rem;font-weight:600;padding:6px 14px;text-align:center;
+}
+.https-warn.show{display:block}
+.sig-ip-box{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ip-lbl{font-size:.68rem;font-weight:750;color:#475569;text-transform:uppercase;letter-spacing:.4px}
+.ip-input{
+  width:154px;padding:6px 9px;border-radius:8px;
+  border:1px solid #cbd5e1;background:#ffffff;
+  color:#0f172a;font-size:.82rem;font-weight:700;font-family:monospace;user-select:text;
+  box-shadow:inset 0 1px 2px rgba(15,23,42,.06);
+}
+.ip-input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+.ip-btn{
+  padding:6px 12px;border-radius:8px;border:1px solid #0284c7;
+  background:linear-gradient(180deg,#0ea5e9,#0284c7);color:#fff;
+  font-size:.73rem;font-weight:800;cursor:pointer;font-family:inherit;white-space:nowrap;
+  box-shadow:0 2px 8px rgba(2,132,199,.25);
+}
+.ip-btn.disc{background:linear-gradient(180deg,#ef4444,#dc2626);border-color:#dc2626}
+.ip-btn.sim{background:#f1f5f9;border-color:#cbd5e1;color:#334155}
+
+/* Header */
+header{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 16px;background:var(--panel);
+  border-bottom:1px solid var(--border);
+  backdrop-filter:blur(12px);z-index:10;min-height:54px;
+  box-shadow:0 2px 12px rgba(15,23,42,0.04);
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand-icon{
+  width:34px;height:34px;border-radius:10px;flex-shrink:0;
+  background:linear-gradient(145deg,rgba(var(--glow-rgb),0.16),#ffffff);
+  border:1.5px solid rgba(var(--glow-rgb),0.45);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 3px 10px rgba(var(--glow-rgb),0.14);
+  transition:.3s ease;
+}
+.brand-text{min-width:0}
+.brand h1{margin:0;font-size:1rem;font-weight:800;letter-spacing:-0.015em;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand .sub{font-size:.69rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.hdr-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  background:#f8fafc;border:1px solid var(--border);color:#0f172a;
+  border-radius:999px;padding:6px 11px;font-size:.72rem;font-weight:700;
+  cursor:pointer;white-space:nowrap;font-family:inherit;
+  box-shadow:0 1px 3px rgba(15,23,42,.05);
+  transition:transform .12s ease,border-color .2s ease,background .2s ease,box-shadow .2s ease;
+}
+.pill:hover{border-color:#94a3b8;background:#ffffff}
+.pill:active{transform:scale(.95)}
+.pill.active-audio{border-color:#0284c7;background:#f0f9ff;color:#0369a1;box-shadow:0 0 0 3px rgba(2,132,199,.12)}
+
+/* Realistic physical dome LEDs (Light Theme) */
+.dot{
+  width:11px;height:11px;border-radius:50%;flex-shrink:0;position:relative;
+  background:radial-gradient(circle at 35% 30%,#e2e8f0,#94a3b8 78%);
+  border:1px solid rgba(15,23,42,0.14);
+  transition:background .08s,box-shadow .08s;
+}
+.dot::after{
+  content:"";position:absolute;top:2px;left:2.5px;width:3.5px;height:2.5px;
+  border-radius:50%;background:rgba(255,255,255,0.75);
+}
+.dot.blue-on{background:radial-gradient(circle at 35% 30%,#93c5fd,#2563eb 72%);box-shadow:0 0 10px rgba(37,99,235,0.75)}
+.dot.red-on{background:radial-gradient(circle at 35% 30%,#fca5a5,#dc2626 72%);box-shadow:0 0 11px rgba(220,38,38,0.8)}
+.dot.green-on{background:radial-gradient(circle at 35% 30%,#86efac,#16a34a 72%);box-shadow:0 0 11px rgba(22,163,74,0.8)}
+
+/* Main Workspace — generous right sidebar for larger mechanism & controls */
+.workspace{display:grid;grid-template-columns:1fr clamp(430px,39vw,540px);min-height:0;overflow:hidden}
+
+/* Arena */
+.arena-wrap{
+  position:relative;min-height:0;min-width:0;overflow:hidden;
+  border-right:1px solid var(--border);background:#eef2f7;
+}
+#arenaCanvas{display:block;width:100%;height:100%}
+
+/* Subtle corner telemetry brackets */
+.corner{position:absolute;width:14px;height:14px;border:2px solid rgba(37,99,235,0.28);pointer-events:none}
+.corner.tl{top:6px;left:6px;border-right:none;border-bottom:none}
+.corner.tr{top:6px;right:6px;border-left:none;border-bottom:none}
+.corner.bl{bottom:6px;left:6px;border-right:none;border-top:none}
+.corner.br{bottom:6px;right:6px;border-left:none;border-top:none}
+
+/* Floating Arena HUD */
+.hud-tl{position:absolute;top:14px;left:14px;display:flex;flex-direction:column;gap:7px;pointer-events:none}
+.hud-tr{position:absolute;top:14px;right:14px;display:flex;gap:7px;align-items:center}
+.hud-bl{position:absolute;bottom:14px;left:14px;display:flex;flex-wrap:wrap;gap:7px;pointer-events:none}
+.hud-br{position:absolute;bottom:14px;right:14px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+
+.case-badge{
+  display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;
+  font-size:.74rem;font-weight:800;letter-spacing:.4px;backdrop-filter:blur(10px);
+  box-shadow:0 4px 14px rgba(15,23,42,0.09);transition:.2s ease;
+}
+.pulse-dot{width:8px;height:8px;border-radius:50%;animation:badgePulse 1.1s infinite}
+@keyframes badgePulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.75)}}
+.c1{background:rgba(240,253,244,.94);color:#15803d;border:1.5px solid #22c55e}
+.c1 .pulse-dot{background:#16a34a}
+.c2{background:rgba(254,242,242,.95);color:#b91c1c;border:1.5px solid #ef4444}
+.c2 .pulse-dot{background:#dc2626}
+.c3{background:rgba(255,251,235,.96);color:#b45309;border:1.5px solid #f59e0b;animation:case3Border .7s infinite alternate}
+.c3 .pulse-dot{background:#d97706;animation:none}
+@keyframes case3Border{
+  from{border-color:#dc2626;box-shadow:0 0 14px rgba(220,38,38,.28)}
+  to{border-color:#16a34a;box-shadow:0 0 14px rgba(22,163,74,.28)}
+}
+
+.led-bar{
+  display:inline-flex;align-items:center;gap:12px;
+  background:rgba(255,255,255,.92);border:1px solid var(--border);
+  border-radius:10px;padding:6px 11px;font-size:.67rem;font-weight:800;
+  color:#475569;letter-spacing:.45px;backdrop-filter:blur(10px);
+  box-shadow:0 4px 12px rgba(15,23,42,.06);
+}
+.led-i{display:inline-flex;align-items:center;gap:6px}
+.hud-chip{
+  background:rgba(255,255,255,.92);border:1px solid var(--border);border-radius:9px;
+  padding:5px 10px;font-size:.71rem;color:#0f172a;font-weight:700;
+  backdrop-filter:blur(10px);box-shadow:0 3px 10px rgba(15,23,42,0.06);
+}
+.hud-chip span{color:#64748b;font-weight:600}
+.hud-btn{
+  background:rgba(255,255,255,.94);border:1px solid var(--border);color:#0f172a;
+  border-radius:9px;padding:6px 10px;font-size:.7rem;font-weight:700;
+  cursor:pointer;font-family:inherit;backdrop-filter:blur(10px);
+  box-shadow:0 3px 10px rgba(15,23,42,.06);
+  transition:.15s ease;
+}
+.hud-btn:hover{border-color:var(--blue);color:var(--blue)}
+.hud-btn:active{transform:scale(.95)}
+
+.delay-banner{
+  position:absolute;top:14px;left:50%;transform:translateX(-50%);
+  display:none;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;
+  background:linear-gradient(90deg,#dc2626,#ea580c);
+  border:1.5px solid #fecaca;color:#fff;font-size:.78rem;font-weight:800;letter-spacing:.2px;
+  box-shadow:0 6px 20px rgba(220,38,38,.36);pointer-events:none;white-space:nowrap;
+  animation:warnBounce .45s ease-in-out infinite alternate;
+}
+.delay-banner.show{display:inline-flex}
+@keyframes warnBounce{from{transform:translateX(-50%) scale(1)}to{transform:translateX(-50%) scale(1.03)}}
+
+/* Brake alert toast inside arena */
+.brake-flash{
+  position:absolute;top:52%;left:50%;transform:translate(-50%,-50%) scale(.85);
+  pointer-events:none;opacity:0;padding:8px 18px;border-radius:12px;
+  font-size:.95rem;font-weight:900;letter-spacing:1.1px;text-transform:uppercase;
+  color:#fff;background:rgba(220,38,38,.92);border:2px solid #fff;
+  box-shadow:0 8px 28px rgba(220,38,38,.45);transition:opacity .18s,transform .18s;
+}
+.brake-flash.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
+/* Compact speedometer widget on canvas bottom-right */
+.speedo{
+  display:flex;align-items:center;gap:8px;
+  background:rgba(255,255,255,.94);border:1px solid var(--border);
+  border-radius:12px;padding:6px 10px;backdrop-filter:blur(10px);
+  box-shadow:0 4px 14px rgba(15,23,42,.08);
+}
+.speedo-txt{text-align:right;line-height:1.15}
+.speedo-val{font-size:1.05rem;font-weight:850;color:#0f172a}
+.speedo-lbl{font-size:.6rem;color:#64748b;text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+
+/* Right Control Sidebar (Clean White Cards) */
+.sidebar{
+  background:#f1f5f9;overflow-y:auto;padding:12px;
+  display:flex;flex-direction:column;gap:10px;min-height:0;
+}
+.sidebar::-webkit-scrollbar{width:6px}
+.sidebar::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:99px}
+
+.card{
+  background:#ffffff;
+  border:1px solid var(--border);border-radius:16px;padding:13px;
+  box-shadow:0 4px 16px rgba(15,23,42,0.05);
+}
+.sec{
+  font-size:.68rem;text-transform:uppercase;letter-spacing:.65px;
+  color:#475569;font-weight:800;margin:0 0 9px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+
+/* Mode Toggles (larger, crisp light targets) */
+.toggles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tgl{
+  position:relative;overflow:hidden;
+  border:1.5px solid #dbe4f0;background:#f8fafc;color:#0f172a;
+  border-radius:13px;padding:12px 13px;cursor:pointer;text-align:left;font-family:inherit;
+  transition:transform .12s,border-color .2s,background .2s,box-shadow .2s;
+}
+.tgl:hover{border-color:#94a3b8;background:#fff}
+.tgl:active{transform:scale(.96)}
+.tgl small{display:block;font-size:.65rem;color:#64748b;font-weight:750;letter-spacing:.45px;margin-bottom:4px}
+.tgl strong{font-size:1rem;font-weight:850;display:flex;align-items:center;gap:7px}
+.tgl-ind{width:9px;height:9px;border-radius:50%;background:#94a3b8;transition:.2s}
+.tgl.on-green{background:linear-gradient(145deg,#f0fdf4,#dcfce7);border-color:#16a34a;color:#14532d;box-shadow:0 4px 14px rgba(22,163,74,.14)}
+.tgl.on-green .tgl-ind{background:#16a34a;box-shadow:0 0 7px rgba(22,163,74,.6)}
+.tgl.on-red{background:linear-gradient(145deg,#fef2f2,#fee2e2);border-color:#dc2626;color:#7f1d1d;box-shadow:0 4px 14px rgba(220,38,38,.12)}
+.tgl.on-red .tgl-ind{background:#dc2626;box-shadow:0 0 7px rgba(220,38,38,.6)}
+.tgl.on-amber{background:linear-gradient(145deg,#fffbeb,#fef3c7);border-color:#d97706;color:#78350f;box-shadow:0 4px 14px rgba(217,119,6,.16)}
+.tgl.on-amber .tgl-ind{background:#d97706;box-shadow:0 0 7px rgba(217,119,6,.6)}
+
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:9px}
+.qbtn{
+  border:1.5px solid #dbe4f0;background:#f8fafc;color:#475569;
+  border-radius:11px;padding:10px 5px;font-size:.75rem;font-weight:750;
+  cursor:pointer;font-family:inherit;line-height:1.25;transition:.16s;
+}
+.qbtn:hover{color:#0f172a;border-color:#94a3b8;background:#fff}
+.qbtn.active.q1{color:#15803d;border-color:#16a34a;background:#dcfce7;box-shadow:0 2px 10px rgba(22,163,74,.16)}
+.qbtn.active.q2{color:#b91c1c;border-color:#dc2626;background:#fee2e2;box-shadow:0 2px 10px rgba(220,38,38,.16)}
+.qbtn.active.q3{color:#b45309;border-color:#d97706;background:#fef3c7;box-shadow:0 2px 10px rgba(217,119,6,.18)}
+
+/* Drive D-Pad (clean elevated white tactile keys) */
+.dpad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,68px);gap:10px;margin:4px auto 12px;max-width:360px}
+.dbtn{
+  border:1.5px solid #cbd5e1;
+  background:linear-gradient(180deg,#ffffff,#f1f5f9);
+  color:#0f172a;border-radius:15px;font-size:.82rem;font-weight:800;
+  cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  font-family:inherit;touch-action:manipulation;
+  box-shadow:0 4px 10px rgba(15,23,42,0.08),inset 0 1px 0 #ffffff;
+  transition:transform .09s,border-color .15s,box-shadow .15s,background .15s;
+}
+.dbtn:hover{border-color:#2563eb;background:#f0f9ff;color:#1d4ed8}
+.dbtn:active,.dbtn.active{
+  transform:scale(.95) translateY(1px);border-color:#1d4ed8;
+  background:linear-gradient(180deg,#dbeafe,#bfdbfe);
+  box-shadow:0 0 0 3px rgba(37,99,235,.18);color:#1e3a8a;
+}
+.dbtn .arr{font-size:1.38rem;line-height:1}
+.stop-btn{
+  background:linear-gradient(160deg,#ef4444,#dc2626 55%,#b91c1c);
+  border-color:#991b1b;color:#fff;font-size:.94rem;letter-spacing:.45px;
+  box-shadow:0 6px 18px rgba(220,38,38,.36),inset 0 1px 0 rgba(255,255,255,.32);
+}
+.stop-btn:hover{background:linear-gradient(160deg,#f87171,#dc2626);color:#fff;border-color:#991b1b}
+.stop-btn:active{background:#991b1b;transform:scale(.93);color:#fff}
+.stop-btn.pulse-warn{animation:stopPulse .8s infinite}
+@keyframes stopPulse{
+  0%,100%{box-shadow:0 6px 18px rgba(220,38,38,.4)}
+  50%{box-shadow:0 0 24px rgba(220,38,38,.82),0 0 0 5px rgba(220,38,38,.2)}
+}
+
+.range-row{display:flex;align-items:center;gap:9px;font-size:.72rem}
+input[type=range]{flex:1;height:6px;accent-color:#2563eb;cursor:pointer}
+.kbd-hint{font-size:.63rem;color:#64748b;margin-top:7px;text-align:center}
+
+/* Mechanism Cutaway — bright clean engineering blueprint */
+.mech-wrap{
+  background:radial-gradient(circle at 75% 45%,#ffffff,#eef2f7 82%);
+  border:1px solid #cbd5e1;border-radius:12px;padding:10px 11px;
+}
+.mech-wrap svg{display:block;width:100%;height:172px}
+.clamp-bar{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:.68rem;color:#475569;font-weight:700}
+.clamp-track{flex:1;height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden;border:1px solid #cbd5e1}
+.clamp-fill{height:100%;width:0%;background:linear-gradient(90deg,#0284c7,#f59e0b 60%,#dc2626);transition:width .06s linear}
+.mech-meta{display:flex;justify-content:space-between;font-size:.7rem;color:#475569;margin-top:6px;font-weight:600}
+.mech-meta strong{color:#0f172a}
+.mech-note{font-size:.63rem;color:#1d4ed8;margin-top:5px;line-height:1.3;font-weight:600}
+
+/* Event & Braking Comparison */
+.log-box{
+  background:#f8fafc;border:1px solid #dbe4f0;border-radius:10px;
+  padding:8px 10px;font-size:.72rem;line-height:1.35;color:#1e293b;font-weight:500;
+}
+.hist-list{margin-top:7px;display:flex;flex-direction:column;gap:5px;max-height:104px;overflow-y:auto}
+.hist-item{
+  display:flex;justify-content:space-between;gap:8px;font-size:.67rem;
+  background:#f8fafc;border:1px solid #dbe4f0;color:#0f172a;
+  border-radius:8px;padding:5px 8px;
+  animation:slideIn .22s ease-out;
+}
+@keyframes slideIn{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+.hist-item.c1t{border-left:4px solid #16a34a}
+.hist-item.c2t{border-left:4px solid #dc2626}
+.hist-item.c3t{border-left:4px solid #d97706}
+
+/* Calibration */
+details summary{cursor:pointer;font-size:.72rem;font-weight:800;color:#475569;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details summary::-webkit-details-marker{display:none}
+details[open] summary{color:#0f172a}
+.cfg-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.field label{display:block;font-size:.63rem;color:#475569;margin-bottom:3px;font-weight:700}
+.field input{width:100%;padding:6px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;font-size:.82rem;font-weight:600;font-family:inherit;user-select:text}
+.field input:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.cfg-actions{display:flex;gap:6px;margin-top:9px}
+.sbtn{
+  flex:1;padding:7px 8px;border-radius:9px;border:1px solid #cbd5e1;
+  background:#f8fafc;color:#0f172a;font-size:.71rem;font-weight:750;
+  cursor:pointer;font-family:inherit;transition:.14s;
+}
+.sbtn:hover{border-color:#64748b;background:#fff}
+.sbtn.pri{background:linear-gradient(180deg,#3b82f6,#2563eb);border-color:#1d4ed8;color:#fff}
+
+/* Mobile Layout: compact top arena, roomy controls + full servo mechanism */
+@media (max-width:899px){
+  .brand .sub{display:none}
+  .brand-icon{width:30px;height:30px}
+  header{padding:7px 10px;min-height:46px}
+  .brand h1{font-size:.88rem}
+  .pill{padding:5px 8px;font-size:.66rem}
+  .signal-bar{padding:7px 10px;gap:7px}
+  .sig-title{font-size:.82rem;letter-spacing:.35px}
+  .sig-sub{font-size:.61rem}
+  .sig-bars{height:16px}
+  .sig-ip-box{width:100%;justify-content:space-between}
+  .dt-btn{padding:4px 9px;font-size:.64rem}
+  .ip-input{width:116px;padding:5px 7px;font-size:.74rem}
+  .ip-btn{padding:5px 8px;font-size:.66rem}
+  .ip-lbl{display:none}
+  .workspace{grid-template-columns:1fr;grid-template-rows:minmax(145px,26dvh) 1fr}
+  .arena-wrap{border-right:none;border-bottom:1px solid var(--border)}
+  .hud-tl{top:8px;left:8px;gap:5px}
+  .hud-tr{top:8px;right:8px;gap:5px}
+  .hud-bl{bottom:8px;left:8px;gap:5px}
+  .hud-br{bottom:8px;right:8px}
+  .hud-btn{padding:4px 8px;font-size:.64rem}
+  .hud-chip{padding:3px 7px;font-size:.64rem}
+  .case-badge{font-size:.66rem;padding:4px 8px}
+  .led-bar{gap:8px;padding:3px 8px;font-size:.61rem}
+  .sidebar{padding:10px;gap:10px}
+  .toggles{gap:8px}
+  .tgl{padding:11px 11px}
+  .tgl strong{font-size:.94rem}
+  .qbtn{padding:9px 4px;font-size:.73rem}
+  .dpad{grid-template-rows:repeat(3,62px);max-width:100%;gap:9px}
+  .dbtn{font-size:.8rem}
+  .dbtn .arr{font-size:1.3rem}
+  .stop-btn{font-size:.9rem}
+  .kbd-hint{display:none}
+  .hud-bl .hud-chip:nth-child(n+3){display:none}
+  .speedo{padding:4px 7px;gap:6px}
+  .speedo svg{width:32px;height:32px}
+  .speedo-val{font-size:.82rem}
+  .speedo-lbl{font-size:.54rem}
+  .mech-wrap svg{height:142px}
+}
+@media (max-width:420px){
+  .hide-xs{display:none}
+  .workspace{grid-template-rows:minmax(140px,26dvh) 1fr}
+  .case-badge{font-size:.62rem;padding:3px 7px}
+  .led-bar{gap:6px;padding:3px 7px;font-size:.58rem}
+  .dpad{grid-template-rows:repeat(3,58px)}
+  .mech-wrap svg{height:128px}
+}
+</style>
+</head>
+<body data-case="1">
+<div class="shell">
+  <header>
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="8" stroke="var(--accent)"/>
+          <circle cx="12" cy="12" r="2.5" fill="var(--accent)" stroke="none"/>
+          <path d="M5.5 7.5A8.5 8.5 0 0 0 5.5 16.5" stroke="#0f172a" stroke-width="2.4"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Mechanical Emergency Brake Assist</h1>
+        <div class="sub">ESP32 Engine-OFF Braking Telemetry &amp; 2D Simulation Studio</div>
+      </div>
+    </div>
+    <div class="hdr-right">
+      <button class="pill" id="audioPill" onclick="toggleAudio()" title="Toggle simulated buzzer & tire audio">
+        <span id="audioTxt">&#128263; Sound</span>
+      </button>
+      <button class="pill" onclick="toggleWifi()" title="Simulate Wi-Fi connected vs searching">
+        <span id="wifiDot" class="dot blue-on"></span>
+        <span id="wifiTxt" class="hide-xs">Wi-Fi ON</span>
+      </button>
+      <button class="pill" onclick="toggleFullscreen()" title="Enter / Exit Fullscreen">
+        &#x26F6; <span class="hide-xs">Full</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- BIG BOLD ESP32 SIGNAL STATUS & LIVE / SIMULATION TOGGLE BAR -->
+  <div id="signalBar" class="signal-bar st-disconnected">
+    <div class="sig-left">
+      <div class="sig-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <span id="sigBigDot" class="dot red-on" style="width:14px;height:14px"></span>
+      <div class="sig-main">
+        <div id="sigTitle" class="sig-title">ESP32 SIGNAL: DISCONNECTED</div>
+        <div id="sigSub" class="sig-sub">Not connected to hardware &bull; Showing SIMULATION locally (no data sent to ESP32)</div>
+      </div>
+    </div>
+    <div class="sig-ip-box">
+      <div class="data-toggle" role="group" aria-label="Control Mode: Live or Simulation">
+        <button id="btnModeLive" class="dt-btn" onclick="setControlMode('live')" title="LIVE: Sends readings & commands to the connected ESP32">
+          <span class="dt-dot"></span>LIVE
+        </button>
+        <button id="btnModeSim" class="dt-btn active-sim" onclick="setControlMode('sim')" title="SIMULATION: Runs all 3 cases locally without sending anything to ESP32">
+          <span class="dt-dot"></span>SIMULATION
+        </button>
+      </div>
+      <input id="espIpInput" class="ip-input" type="text" placeholder="192.168.4.1" value="192.168.4.1" aria-label="ESP32 IP Address">
+      <button id="ipConnBtn" class="ip-btn" onclick="toggleEspConnection()">Connect IP</button>
+    </div>
+  </div>
+  <div id="httpsWarn" class="https-warn">
+    &#9888; This page is open on <b>HTTPS</b>. Browsers block direct calls to local <b>http://192.168.x.x</b> ESP32 IPs. <b>SIMULATION</b> works great here; for <b>LIVE</b> ESP32 control, open <code>http://&lt;ESP32-IP&gt;/</code> directly, run locally on <code>http://localhost:8080/</code>, or allow Insecure Content in Chrome Site Settings.
+  </div>
+
+  <div class="workspace">
+    <!-- FREE-SPACE 2D PROVING GROUND ARENA -->
+    <section class="arena-wrap" id="arenaWrap">
+      <canvas id="arenaCanvas"></canvas>
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
+
+      <div class="hud-tl">
+        <div id="caseBadge" class="case-badge c1"><span class="pulse-dot"></span><span id="caseTxt">CASE 1: ENGINE ON</span></div>
+        <div class="led-bar">
+          <span class="led-i"><span id="ledRed" class="dot"></span>RED</span>
+          <span class="led-i"><span id="ledGreen" class="dot green-on"></span>GREEN</span>
+          <span class="led-i"><span id="ledBlue" class="dot blue-on"></span>BLUE</span>
+        </div>
+      </div>
+
+      <div class="hud-tr">
+        <button class="hud-btn" onclick="resetCar()">&#8634; Center</button>
+        <button class="hud-btn" onclick="clearTrails()">Clear Tracks</button>
+      </div>
+
+      <div id="delayBanner" class="delay-banner">&#9888; NO ASSIST &mdash; Stopping in 1.8 s</div>
+      <div id="brakeFlash" class="brake-flash">EMERGENCY BRAKE!</div>
+
+      <div class="hud-bl">
+        <div class="hud-chip"><span>Heading: </span><strong id="hudHdg">0&deg;</strong></div>
+        <div class="hud-chip"><span>Drive: </span><strong id="hudCmd">STOP</strong></div>
+        <div class="hud-chip"><span>Buzzer: </span><strong id="hudBuz">ENGINE IDLE</strong></div>
+        <div class="hud-chip"><span>Servo: </span><strong id="hudServo">0&deg;</strong></div>
+      </div>
+
+      <div class="hud-br">
+        <div class="speedo">
+          <div class="speedo-txt">
+            <div class="speedo-val" id="speedoPct">0%</div>
+            <div class="speedo-lbl">Motor PWM</div>
+          </div>
+          <svg width="44" height="44" viewBox="0 0 44 44">
+            <circle cx="22" cy="22" r="17" fill="none" stroke="rgba(15,23,42,0.12)" stroke-width="4.5" stroke-dasharray="80 30" transform="rotate(135 22 22)" stroke-linecap="round"/>
+            <circle id="speedoArc" cx="22" cy="22" r="17" fill="none" stroke="#2563eb" stroke-width="4.5" stroke-dasharray="0 110" transform="rotate(135 22 22)" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT CONTROL & MECHANISM SIDEBAR -->
+    <aside class="sidebar">
+      <!-- Operating Mode -->
+      <div class="card">
+        <div class="sec"><span>Operating Mode</span><span id="modeSub" style="color:var(--green)">Normal Booster</span></div>
+        <div class="toggles">
+          <button id="btnEngine" class="tgl on-green" onclick="setMode(!state.engine,state.assist)">
+            <small>VEHICLE ENGINE</small>
+            <strong><span class="tgl-ind"></span><span id="engState">ON</span></strong>
+          </button>
+          <button id="btnAssist" class="tgl" onclick="setMode(state.engine,!state.assist)">
+            <small>EMERGENCY ASSIST</small>
+            <strong><span class="tgl-ind"></span><span id="astState">OFF</span></strong>
+          </button>
+        </div>
+        <div class="quick">
+          <button id="q1" class="qbtn q1 active" onclick="setMode(true,false)">Case 1<br>Engine ON</button>
+          <button id="q2" class="qbtn q2" onclick="setMode(false,false)">Case 2<br>No Assist</button>
+          <button id="q3" class="qbtn q3" onclick="setMode(false,true)">Case 3<br>Assist ON</button>
+        </div>
+        <button id="demoBtn" class="demo-btn" onclick="toggleAutoDemo()">&#9654; Auto-Run All 3 Cases Simulation</button>
+      </div>
+
+      <!-- Drive D-Pad -->
+      <div class="card">
+        <div class="sec">
+          <span>Vehicle Controls</span>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:600">
+            <input type="checkbox" id="holdMode"> Hold-to-drive
+          </label>
+        </div>
+        <div class="dpad">
+          <div></div>
+          <button class="dbtn" id="btnFwd" data-cmd="fwd"><span class="arr">&#9650;</span>FWD</button>
+          <div></div>
+          <button class="dbtn" id="btnLeft" data-cmd="left"><span class="arr">&#8634;</span>LEFT</button>
+          <button class="dbtn stop-btn" id="btnStop" onclick="sendCmd('stop')">STOP<span style="font-size:.58rem;font-weight:650;opacity:.92">BRAKE</span></button>
+          <button class="dbtn" id="btnRight" data-cmd="right"><span class="arr">&#8635;</span>RIGHT</button>
+          <div></div>
+          <button class="dbtn" id="btnBack" data-cmd="back"><span class="arr">&#9660;</span>REV</button>
+          <div></div>
+        </div>
+        <div class="range-row">
+          <span style="color:var(--muted);font-weight:650">Power</span>
+          <input type="range" id="spdRange" min="100" max="255" value="210" oninput="state.speed=+this.value;q('spdVal').textContent=Math.round(this.value*100/255)+'%'" onchange="if(shouldSendToEsp())espSend('/api/config?speed='+this.value)">
+          <span id="spdVal" style="width:36px;text-align:right;font-weight:750">82%</span>
+        </div>
+        <div class="kbd-hint"><b>W/A/S/D</b> or <b>Arrows</b> (combine FWD+Turn) &bull; <b>Space</b> = Brake &bull; <b>1/2/3</b> = Case</div>
+      </div>
+
+      <!-- High-Detail Servo Mechanical Brake Cutaway -->
+      <div class="card">
+        <div class="sec"><span>Servo Brake Mechanism</span><span id="mechStateLbl" style="color:var(--cyan)">RELEASED</span></div>
+        <div class="mech-wrap">
+          <svg viewBox="0 0 330 128" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <linearGradient id="railGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#cbd5e1"/><stop offset="100%" stop-color="#64748b"/>
+              </linearGradient>
+              <linearGradient id="servoGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#1d4ed8"/>
+              </linearGradient>
+              <radialGradient id="rotorGrad" cx="42%" cy="38%" r="60%">
+                <stop offset="0%" stop-color="#f1f5f9"/><stop offset="65%" stop-color="#cbd5e1"/><stop offset="100%" stop-color="#64748b"/>
+              </radialGradient>
+              <linearGradient id="rodGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fcd34d"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#b45309"/>
+              </linearGradient>
+              <filter id="glowRed" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+            </defs>
+
+            <!-- Structural mounting rail -->
+            <rect x="14" y="104" width="302" height="12" rx="6" fill="url(#railGrad)" stroke="#475569" stroke-width="1"/>
+            <circle cx="28" cy="110" r="2.2" fill="#334155"/>
+            <circle cx="302" cy="110" r="2.2" fill="#334155"/>
+
+            <!-- Servo angle sweep arc -->
+            <path id="servoSweepBg" d="M 61 24 A 34 34 0 0 1 95 58" fill="none" stroke="rgba(37,99,235,0.18)" stroke-width="4.5" stroke-linecap="round"/>
+            <path id="servoSweepFill" d="M 61 24 A 34 34 0 0 1 61 24" fill="none" stroke="#0284c7" stroke-width="4.5" stroke-linecap="round"/>
+
+            <!-- Machined Brake Rotor Disc -->
+            <g transform="translate(248,58)">
+              <circle cx="0" cy="0" r="41" fill="url(#rotorGrad)" stroke="#475569" stroke-width="3.5"/>
+              <circle id="rotorHeatRing" cx="0" cy="0" r="37.5" fill="none" stroke="#dc2626" stroke-width="3" opacity="0" filter="url(#glowRed)"/>
+              <g id="rotorSpokes">
+                <line x1="-32" y1="0" x2="32" y2="0" stroke="#64748b" stroke-width="2.5"/>
+                <line x1="0" y1="-32" x2="0" y2="32" stroke="#64748b" stroke-width="2.5"/>
+                <line x1="-22.6" y1="-22.6" x2="22.6" y2="22.6" stroke="#94a3b8" stroke-width="2"/>
+                <line x1="-22.6" y1="22.6" x2="22.6" y2="-22.6" stroke="#94a3b8" stroke-width="2"/>
+                <circle cx="24" cy="0" r="2.4" fill="#334155"/>
+                <circle cx="-24" cy="0" r="2.4" fill="#334155"/>
+                <circle cx="0" cy="24" r="2.4" fill="#334155"/>
+                <circle cx="0" cy="-24" r="2.4" fill="#334155"/>
+                <circle cx="17" cy="17" r="2.4" fill="#334155"/>
+                <circle cx="-17" cy="-17" r="2.4" fill="#334155"/>
+                <circle cx="-17" cy="17" r="2.4" fill="#334155"/>
+                <circle cx="17" cy="-17" r="2.4" fill="#334155"/>
+              </g>
+              <circle cx="0" cy="0" r="12" fill="#475569" stroke="#1e293b" stroke-width="1.5"/>
+              <circle cx="0" cy="0" r="5" fill="#e2e8f0"/>
+            </g>
+
+            <!-- Clamp heat/spark bursts -->
+            <g id="svgSparks" opacity="0" filter="url(#glowRed)">
+              <line x1="206" y1="42" x2="196" y2="29" stroke="#ea580c" stroke-width="2.2" stroke-linecap="round"/>
+              <line x1="207" y1="58" x2="194" y2="58" stroke="#dc2626" stroke-width="2.4" stroke-linecap="round"/>
+              <line x1="206" y1="74" x2="197" y2="87" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/>
+            </g>
+
+            <!-- Guide sleeve -->
+            <rect x="160" y="51" width="22" height="14" rx="4" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/>
+
+            <!-- Sliding Brake Caliper Pad -->
+            <g id="caliperPad">
+              <rect id="padBody" x="190" y="34" width="14" height="48" rx="4" fill="#475569" stroke="#1e293b" stroke-width="1.2"/>
+              <line x1="190" y1="58" x2="170" y2="58" stroke="#64748b" stroke-width="6" stroke-linecap="round"/>
+            </g>
+
+            <!-- Connecting Pushrod -->
+            <line id="pushRod" x1="61" y1="30" x2="190" y2="58" stroke="url(#rodGrad)" stroke-width="5.5" stroke-linecap="round"/>
+
+            <!-- Servo Housing -->
+            <rect x="28" y="34" width="66" height="70" rx="10" fill="url(#servoGrad)" stroke="#1e40af" stroke-width="1.8"/>
+            <text x="61" y="94" text-anchor="middle" fill="#eff6ff" font-size="9" font-weight="800" letter-spacing="1">SERVO</text>
+
+            <!-- Rotating Servo Horn -->
+            <g id="servoHorn" transform="translate(61,58) rotate(0)">
+              <line x1="0" y1="0" x2="0" y2="-28" stroke="#0f172a" stroke-width="8" stroke-linecap="round"/>
+              <line x1="0" y1="0" x2="0" y2="-28" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="0" cy="-28" r="5.2" fill="#fbbf24" stroke="#78350f" stroke-width="1.2"/>
+              <circle cx="0" cy="0" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2.2"/>
+              <circle cx="0" cy="0" r="2.5" fill="#2563eb"/>
+            </g>
+
+            <circle id="padPin" cx="190" cy="58" r="4.5" fill="#fbbf24" stroke="#78350f" stroke-width="1.2"/>
+            <text x="248" y="12" text-anchor="middle" fill="#334155" font-size="8.5" font-weight="800" letter-spacing=".8">BRAKE ROTOR</text>
+            <text x="136" y="21" text-anchor="middle" fill="#b45309" font-size="8" font-weight="800" letter-spacing=".6">PUSHROD LINK</text>
+          </svg>
+          <div class="clamp-bar">
+            <span>Clamp Force</span>
+            <div class="clamp-track"><div id="clampFill" class="clamp-fill"></div></div>
+            <strong id="clampPct" style="width:30px;text-align:right;color:var(--text)">0%</strong>
+          </div>
+          <div class="mech-meta">
+            <span>Servo: <strong id="servoDeg">0&deg;</strong></span>
+            <span>Rest: <strong id="lblRest">0&deg;</strong></span>
+            <span>Brake: <strong id="lblBrake">90&deg;</strong></span>
+          </div>
+          <div class="mech-note">Default pushrod cutaway &mdash; paste your ChatGPT mechanism details to match your exact linkage.</div>
+        </div>
+      </div>
+
+      <!-- Event & Stop Comparison -->
+      <div class="card">
+        <div class="sec"><span>Event &amp; Braking Comparison</span></div>
+        <div id="eventLog" class="log-box">Ready. Enable <b>Sound</b>, drive forward, and compare <b>STOP</b> in Case 2 vs Case 3!</div>
+        <div id="histList" class="hist-list"></div>
+      </div>
+
+      <!-- Calibration -->
+      <div class="card">
+        <details>
+          <summary><span>&#9881; Servo &amp; Braking Calibration</span><span style="font-size:.66rem">Expand &#9662;</span></summary>
+          <div class="cfg-grid">
+            <div class="field"><label>Servo Rest Angle (&deg;)</label><input type="number" id="cfgRest" min="0" max="180" value="0"></div>
+            <div class="field"><label>Servo Brake Angle (&deg;)</label><input type="number" id="cfgBrake" min="0" max="180" value="90"></div>
+            <div class="field"><label>Case 2 Delay (ms)</label><input type="number" id="cfgDelay" min="500" max="4000" step="100" value="1800"></div>
+            <div class="field"><label>Case 3 Blink (ms)</label><input type="number" id="cfgBlink" min="150" max="1000" step="50" value="350"></div>
+          </div>
+          <div class="cfg-actions">
+            <button class="sbtn" onclick="setServoTarget(state.restAngle);if(shouldSendToEsp())espSend('/api/servo?test=rest');log('Servo test: REST ('+state.restAngle+'°)')">Test Rest</button>
+            <button class="sbtn" onclick="setServoTarget(state.brakeAngle);if(shouldSendToEsp())espSend('/api/servo?test=brake');log('Servo test: BRAKE ('+state.brakeAngle+'°)')">Test Brake</button>
+            <button class="sbtn pri" onclick="applyCfg()">Save</button>
+          </div>
+        </details>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const q = id => document.getElementById(id);
+
+const state = {
+  engine: true,
+  assist: false,
+  wifiConnected: false,
+
+  // Control mode: 'sim' (local readings only, NEVER sends to ESP32) | 'live' (transfers to ESP32)
+  controlMode: 'sim',
+
+  // Real ESP32 IP Connection State (ONLY true after actual ESP32 HTTP response!)
+  espConnected: false,
+  espBaseUrl: '',
+  espPollState: 'disconnected', // 'connected' | 'searching' | 'disconnected'
+  espLastRssi: 0,
+  espActiveIp: '',
+  espFailCount: 0,
+  autoDemoTimers: [],
+  autoDemoRunning: false,
+
+  cmd: 'stop',
+  lastMove: 'fwd',
+  speed: 210,
+  curPwm: 0,
+
+  restAngle: 0,
+  brakeAngle: 90,
+  servoAngle: 0,
+  servoTarget: 0,
+
+  stopDelayMs: 1800,
+  blinkMs: 350,
+
+  delayedStopping: false,
+  delayStart: 0,
+  stopDistPx: 0,
+  stopOrigin: null,   // {x,y,kind:'c2'|'c3'}
+
+  case3Phase: false,
+  lastCase3: 0,
+  wifiBlink: false,
+  lastWifi: 0,
+
+  carX: 300,
+  carY: 220,
+  heading: 0,
+  rotorAngle: 0,
+  turnSignal: 0,
+  brakingFlashUntil: 0,
+  shakeUntil: 0,
+  alertUntil: 0,
+  sparkUntil: 0,
+  audioOn: false,
+  exhaustTimer: 0,
+
+  trails: [],
+  particles: [],      // smoke, exhaust, sparks
+  shockwaves: [],     // expanding pulse rings on emergency brake
+  stopPins: [],       // labeled stop markers on asphalt
+  keys: new Set(),
+  history: []
+};
+
+// =========================================================================
+// Rich Web Audio Engine (Engine Hum/Rev + Emergency Beep + Tire Screech)
+// =========================================================================
+let actx = null, osc = null, osc2 = null, gain = null, audioFilter = null, noiseBuf = null;
+function ensureAudio(){
+  if (!actx){
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    osc = actx.createOscillator();
+    osc2 = actx.createOscillator();
+    gain = actx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    gain.gain.value = 0;
+    audioFilter = actx.createBiquadFilter();
+    audioFilter.type = 'lowpass'; audioFilter.frequency.value = 520;
+    osc.connect(audioFilter); osc2.connect(audioFilter);
+    audioFilter.connect(gain); gain.connect(actx.destination);
+    osc.start(); osc2.start();
+
+    // Short white noise buffer for tire screech burst
+    const sr = actx.sampleRate;
+    noiseBuf = actx.createBuffer(1, sr * 0.45, sr);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  if (actx.state === 'suspended') actx.resume();
+}
+function playScreech(){
+  if (!state.audioOn || !actx || !noiseBuf) return;
+  const src = actx.createBufferSource();
+  src.buffer = noiseBuf;
+  const bp = actx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = 1350; bp.Q.value = 4.5;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.08, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.32);
+  src.connect(bp); bp.connect(g); g.connect(actx.destination);
+  src.start();
+}
+function toggleAudio(){
+  state.audioOn = !state.audioOn;
+  if (state.audioOn){
+    ensureAudio();
+    q('audioTxt').innerHTML = '&#128266; Sound ON';
+    q('audioPill').classList.add('active-audio');
+  } else {
+    if (gain) gain.gain.value = 0;
+    q('audioTxt').innerHTML = '&#128263; Sound';
+    q('audioPill').classList.remove('active-audio');
+  }
+}
+function toggleWifi(){
+  if (!state.espBaseUrl){
+    log('No ESP32 IP connected. Enter your ESP32 IP at the top and click Connect IP.');
+  } else {
+    pollEsp32();
+    log(`Checking ESP32 connection at ${state.espBaseUrl}...`);
+  }
+}
+
+// =========================================================================
+// LIVE <-> SIMULATION Toggle (strictly separates real ESP32 transfer!)
+// =========================================================================
+function setControlMode(mode){
+  state.controlMode = (mode === 'live') ? 'live' : 'sim';
+  q('btnModeLive').className = 'dt-btn' + (state.controlMode === 'live' ? ' active-live' : '');
+  q('btnModeSim').className  = 'dt-btn' + (state.controlMode === 'sim'  ? ' active-sim'  : '');
+  if (state.controlMode === 'live'){
+    stopAutoDemo();
+    if (!state.espBaseUrl){
+      log('LIVE mode selected — enter your ESP32 IP and click Connect IP to send commands.');
+    } else if (state.espPollState === 'connected'){
+      log(`LIVE mode ON — transferring commands & readings to ${state.espBaseUrl}.`);
+    } else {
+      log(`LIVE mode ON — searching for ESP32 at ${state.espBaseUrl}...`);
+      pollEsp32();
+    }
+  } else {
+    log('SIMULATION mode ON — showing all 3 cases locally (NOT transferring to ESP32).');
+  }
+  updateSignalBanner(state.wifiBlink);
+}
+
+// Auto-run demonstration cycling Case 1 -> Case 2 (delayed stop) -> Case 3 (immediate stop + servo)
+function stopAutoDemo(){
+  state.autoDemoTimers.forEach(clearTimeout);
+  state.autoDemoTimers = [];
+  state.autoDemoRunning = false;
+  const db = q('demoBtn');
+  if (db){ db.classList.remove('running'); db.innerHTML = '&#9654; Auto-Run All 3 Cases Simulation'; }
+}
+function toggleAutoDemo(){
+  if (state.autoDemoRunning){ stopAutoDemo(); sendCmd('stop'); log('Auto-simulation stopped.'); return; }
+  // Force SIMULATION mode so auto-demo NEVER accidentally drives real hardware!
+  if (state.controlMode === 'live') setControlMode('sim');
+  state.autoDemoRunning = true;
+  const db = q('demoBtn');
+  db.classList.add('running');
+  db.innerHTML = '&#9632; Stop 3-Case Simulation';
+
+  const sched = (ms, fn) => state.autoDemoTimers.push(setTimeout(fn, ms));
+  resetCar();
+  // Case 1
+  setMode(true, false);
+  sendCmd('fwd');
+  sched(2000, () => sendCmd('stop'));
+  // Case 2 (Engine OFF, No Assist -> Delayed 1.8 s coast)
+  sched(3200, () => { setMode(false, false); sendCmd('fwd'); });
+  sched(4800, () => sendCmd('stop'));
+  // Case 3 (Engine OFF, Assist ON -> Alternating Red/Green + Immediate Stop + Servo)
+  sched(7400, () => { setMode(false, true); sendCmd('right'); });
+  sched(8300, () => sendCmd('fwd'));
+  sched(9900, () => sendCmd('stop'));
+  sched(11800, () => { stopAutoDemo(); log('3-Case Simulation complete! Compare Case 2 delayed roll vs Case 3 immediate servo brake.'); });
+}
+
+// =========================================================================
+// Real ESP32 Personal IP Connection Bridge (NO fake connected state!)
+// =========================================================================
+function normalizeEspUrl(raw){
+  let s = (raw || '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  return s;
+}
+function shouldSendToEsp(){
+  return state.controlMode === 'live' && state.espConnected && !!state.espBaseUrl;
+}
+function toggleEspConnection(){
+  if (state.espBaseUrl){
+    // Disconnect from ESP32
+    state.espBaseUrl = '';
+    state.espConnected = false;
+    state.espPollState = 'disconnected';
+    state.espActiveIp = '';
+    state.espLastRssi = 0;
+    state.espFailCount = 0;
+    state.wifiConnected = false;
+    q('ipConnBtn').textContent = 'Connect IP';
+    q('ipConnBtn').className = 'ip-btn';
+    q('httpsWarn').classList.remove('show');
+    log('ESP32 disconnected.');
+    updateSignalBanner(false);
+    return;
+  }
+  const url = normalizeEspUrl(q('espIpInput').value);
+  if (!url){ log('Please enter a valid ESP32 IP (e.g. 192.168.1.184 or 192.168.4.1).'); return; }
+  try { localStorage.setItem('esp32_ip', q('espIpInput').value.trim()); } catch(_){}
+
+  if (window.location.protocol === 'https:' && /^http:\/\//i.test(url)){
+    q('httpsWarn').classList.add('show');
+  } else {
+    q('httpsWarn').classList.remove('show');
+  }
+
+  state.espBaseUrl = url;
+  state.espConnected = false;
+  state.espPollState = 'searching';
+  state.espFailCount = 0;
+  q('ipConnBtn').textContent = 'Disconnect';
+  q('ipConnBtn').className = 'ip-btn disc';
+  setControlMode('live');
+  log(`Searching for ESP32 at ${url} ...`);
+  pollEsp32();
+}
+function espSend(path){
+  if (!shouldSendToEsp()) return;
+  fetch(state.espBaseUrl + path, {cache:'no-store'})
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(applyEspStatus)
+    .catch(() => {
+      state.espFailCount++;
+      state.espConnected = false;
+      state.espPollState = state.espFailCount >= 2 ? 'disconnected' : 'searching';
+      state.wifiConnected = false;
+    });
+}
+function applyEspStatus(d){
+  state.espFailCount = 0;
+  state.espConnected = true;
+  state.espPollState = 'connected';
+  state.wifiConnected = true;
+  state.espActiveIp = d.ip || state.espBaseUrl.replace(/^https?:\/\//,'');
+  state.espLastRssi = d.rssi || 0;
+  // Only mirror ESP32 readings to the UI when in LIVE mode
+  if (state.controlMode === 'live'){
+    state.engine = !!d.engine;
+    state.assist = !!d.assist;
+    document.body.setAttribute('data-case', d.activeCase || activeCase());
+    state.cmd = d.cmd || 'stop';
+    state.delayedStopping = !!d.delayedStopping;
+    state.curPwm = state.cmd === 'stop' && !state.delayedStopping ? 0 : (d.speed || state.speed);
+    state.speed = d.speed || state.speed;
+    state.restAngle = d.restAngle ?? state.restAngle;
+    state.brakeAngle = d.brakeAngle ?? state.brakeAngle;
+    setServoTarget(d.servoAngle ?? state.servoTarget);
+    if (d.event) log('[ESP32] ' + d.event);
+  }
+}
+let espBusy = false;
+function pollEsp32(){
+  if (!state.espBaseUrl || espBusy) return;
+  espBusy = true;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 1400);
+  fetch(state.espBaseUrl + '/api/status', {cache:'no-store', signal: ctrl.signal})
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(d => { clearTimeout(tid); espBusy = false; applyEspStatus(d); })
+    .catch(() => {
+      clearTimeout(tid); espBusy = false;
+      state.espFailCount++;
+      state.espConnected = false;
+      state.espPollState = state.espFailCount >= 2 ? 'disconnected' : 'searching';
+      state.wifiConnected = false;
+    });
+}
+setInterval(() => { if (state.espBaseUrl) pollEsp32(); }, 350);
+
+function updateSignalBanner(ledB){
+  const bar = q('signalBar'), title = q('sigTitle'), sub = q('sigSub'), dot = q('sigBigDot');
+  let modeClass = 'st-disconnected';
+  const transferTxt = state.controlMode === 'live'
+    ? (state.espConnected ? 'LIVE: Sending to ESP32' : 'LIVE mode waiting for ESP32')
+    : 'SIMULATION: Local only (not transferring to ESP32)';
+
+  if (state.espConnected && state.espBaseUrl){
+    modeClass = 'st-connected';
+    title.textContent = 'ESP32 SIGNAL: CONNECTED';
+    const rssiTxt = state.espLastRssi ? ` • ${state.espLastRssi} dBm` : '';
+    sub.textContent = `IP http://${state.espActiveIp || state.espBaseUrl.replace(/^https?:\/\//,'')}${rssiTxt} • ${transferTxt}`;
+    dot.className = 'dot blue-on';
+  } else if (state.espBaseUrl && state.espPollState === 'searching'){
+    modeClass = 'st-searching';
+    title.textContent = 'ESP32 SIGNAL: SEARCHING...';
+    sub.textContent = `Trying ${state.espBaseUrl} • ${transferTxt}`;
+    dot.className = 'dot' + (ledB ? ' blue-on' : '');
+  } else {
+    modeClass = 'st-disconnected';
+    title.textContent = 'ESP32 SIGNAL: DISCONNECTED';
+    sub.textContent = state.espBaseUrl
+      ? `No response from ${state.espBaseUrl} • Check Wi-Fi / IP • ${transferTxt}`
+      : `No ESP32 connected • ${transferTxt}`;
+    dot.className = 'dot' + (ledB ? ' red-on' : '');
+  }
+  bar.className = 'signal-bar ' + modeClass;
+}
+function toggleFullscreen(){
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(()=>{});
+  else document.exitFullscreen?.().catch(()=>{});
+}
+
+// =========================================================================
+// Mode & Controls
+// =========================================================================
+function activeCase(){ return state.engine ? 1 : (state.assist ? 3 : 2); }
+function log(msg){ q('eventLog').textContent = msg; }
+function setServoTarget(deg){ state.servoTarget = Math.max(0, Math.min(180, deg)); }
+
+function pushHistory(caseNum, label, detail){
+  state.history.unshift({caseNum, label, detail});
+  if (state.history.length > 5) state.history.pop();
+  q('histList').innerHTML = state.history.map(h =>
+    `<div class="hist-item c${h.caseNum}t"><strong>${h.label}</strong><span>${h.detail}</span></div>`
+  ).join('');
+}
+
+function setMode(eng, ast){
+  const prev = activeCase();
+  state.engine = eng;
+  state.assist = ast;
+  const nc = activeCase();
+  document.body.setAttribute('data-case', nc);
+
+  if (nc === 1){
+    setServoTarget(state.restAngle);
+    if (state.delayedStopping){ state.delayedStopping = false; state.curPwm = 0; state.stopOrigin = null; }
+    if (prev !== 1) log('Case 1: Engine ON — Green solid ON + engine running sound.');
+  } else if (nc === 2){
+    setServoTarget(state.restAngle);
+    if (prev !== 2) log('Case 2: Engine OFF, Brake Assist OFF — Red solid ON.');
+  } else {
+    state.case3Phase = false;
+    state.lastCase3 = performance.now();
+    if (state.delayedStopping){
+      const d = Math.round(state.stopDistPx);
+      state.delayedStopping = false;
+      state.curPwm = 0;
+      state.stopOrigin = null;
+      triggerEmergencyEffects();
+      log(`Assist OVERRIDE! Immediate stop + Servo ${state.brakeAngle}° (halted at ${d} px).`);
+      pushHistory(3, 'Case 3 Override', `Immediate • Servo ${state.brakeAngle}°`);
+    } else if (prev !== 3){
+      log('Case 3: Engine OFF, Assist ON — Red & Green blinking alternately.');
+    }
+  }
+  if (shouldSendToEsp()) espSend(`/api/mode?engine=${eng?1:0}&assist=${ast?1:0}`);
+}
+
+function triggerEmergencyEffects(){
+  const now = performance.now();
+  setServoTarget(state.brakeAngle);
+  state.alertUntil = now + 380;
+  state.brakingFlashUntil = now + 750;
+  state.sparkUntil = now + 500;
+  state.shakeUntil = now + 220;
+  addSkidBurst();
+  spawnBrakeBurst();
+  state.shockwaves.push({x:state.carX, y:state.carY, r:18, alpha:0.9, color:'#f59e0b'});
+  state.shockwaves.push({x:state.carX, y:state.carY, r:8, alpha:0.95, color:'#ef4444'});
+  state.stopPins.push({x:state.carX, y:state.carY, text:'STOP!', color:'#fbbf24', born:now});
+  if (state.stopPins.length > 5) state.stopPins.shift();
+  playScreech();
+}
+
+function sendCmd(cmd){
+  if (shouldSendToEsp()) espSend('/api/control?cmd=' + cmd);
+  const ac = activeCase();
+  if (cmd !== 'stop'){
+    state.delayedStopping = false;
+    state.stopOrigin = null;
+    state.cmd = cmd;
+    state.lastMove = cmd;
+    setServoTarget(state.restAngle);
+    const dirName = cmd==='fwd'?'FORWARD':cmd==='back'?'REVERSE':cmd==='left'?'TURNING LEFT':'TURNING RIGHT';
+    log(`Case ${ac}: ${dirName} (${Math.round(state.speed*100/255)}% PWM)`);
+    return;
+  }
+
+  if (ac === 1){
+    state.delayedStopping = false;
+    state.stopOrigin = null;
+    state.cmd = 'stop';
+    state.curPwm = 0;
+    state.brakingFlashUntil = performance.now() + 380;
+    state.shockwaves.push({x:state.carX, y:state.carY, r:16, alpha:0.55, color:'#22c55e'});
+    log('Case 1 Stop: Immediate stop (Engine ON booster active).');
+    pushHistory(1, 'Case 1 Stop', '0.00 s • 0 px');
+  } else if (ac === 2){
+    if ((state.cmd !== 'stop' || state.curPwm > 0) && !state.delayedStopping){
+      state.delayedStopping = true;
+      state.delayStart = performance.now();
+      state.stopDistPx = 0;
+      state.stopOrigin = {x:state.carX, y:state.carY};
+      state.cmd = 'stop';
+      setServoTarget(state.restAngle);
+      log(`Case 2 Stop: DELAYED ${(state.stopDelayMs/1000).toFixed(2)} s (Engine OFF, No Assist!)`);
+    } else if (!state.delayedStopping){
+      log('Case 2: Vehicle already parked.');
+    }
+  } else {
+    state.delayedStopping = false;
+    state.stopOrigin = null;
+    state.cmd = 'stop';
+    state.curPwm = 0;
+    triggerEmergencyEffects();
+    log(`Case 3 Stop: IMMEDIATE STOP! Servo ${state.restAngle}° → ${state.brakeAngle}°`);
+    pushHistory(3, 'Case 3 Stop', `0.00 s • Servo ${state.brakeAngle}°`);
+  }
+}
+
+function applyCfg(){
+  state.restAngle = Math.max(0, Math.min(180, +q('cfgRest').value || 0));
+  state.brakeAngle = Math.max(0, Math.min(180, +q('cfgBrake').value || 90));
+  state.stopDelayMs = Math.max(500, Math.min(4000, +q('cfgDelay').value || 1800));
+  state.blinkMs = Math.max(150, Math.min(1500, +q('cfgBlink').value || 350));
+  q('lblRest').innerHTML = state.restAngle + '&deg;';
+  q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
+  setServoTarget(activeCase()===3 && state.cmd==='stop' ? state.brakeAngle : state.restAngle);
+  if (shouldSendToEsp()){
+    espSend(`/api/config?rest=${state.restAngle}&brake=${state.brakeAngle}&delay=${state.stopDelayMs}&blink=${state.blinkMs}&speed=${state.speed}`);
+  }
+  log(`Saved: Servo ${state.restAngle}°→${state.brakeAngle}°, Delay ${state.stopDelayMs} ms, Blink ${state.blinkMs} ms.`);
+}
+
+// =========================================================================
+// Arena Canvas Sizing & Particles
+// =========================================================================
+const canvas = q('arenaCanvas');
+const ctx = canvas.getContext('2d');
+let arenaW = 640, arenaH = 420;
+
+function resizeCanvas(){
+  const rect = q('arenaWrap').getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  arenaW = Math.max(240, rect.width);
+  arenaH = Math.max(180, rect.height);
+  canvas.width = Math.round(arenaW * dpr);
+  canvas.height = Math.round(arenaH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  state.carX = Math.max(44, Math.min(arenaW - 44, state.carX));
+  state.carY = Math.max(44, Math.min(arenaH - 44, state.carY));
+}
+new ResizeObserver(resizeCanvas).observe(q('arenaWrap'));
+
+function resetCar(){
+  state.carX = arenaW / 2;
+  state.carY = arenaH / 2;
+  state.heading = 0;
+  state.stopOrigin = null;
+  clearTrails();
+  log('Car centered in proving ground.');
+}
+function clearTrails(){ state.trails = []; state.stopPins = []; state.stopOrigin = null; }
+
+function getCarScale(){
+  // Smaller car on both PC and mobile so driving paths & turns have generous space
+  return arenaW < 620 ? 0.62 : 0.72;
+}
+
+function wheelWorldPos(side, frontOffset){
+  const sc = getCarScale();
+  const c = Math.cos(state.heading), s = Math.sin(state.heading);
+  const lx = frontOffset * sc, ly = side * 19 * sc;
+  return { x: state.carX + lx * c - ly * s, y: state.carY + lx * s + ly * c };
+}
+
+function addSkidBurst(){
+  const fl = wheelWorldPos(-1, -14), fr = wheelWorldPos(1, -14);
+  const c = Math.cos(state.heading), s = Math.sin(state.heading);
+  state.trails.push({x1:fl.x-c*12,y1:fl.y-s*12,x2:fl.x+c*5,y2:fl.y+s*5,kind:'skid'});
+  state.trails.push({x1:fr.x-c*12,y1:fr.y-s*12,x2:fr.x+c*5,y2:fr.y+s*5,kind:'skid'});
+}
+
+function spawnExhaust(){
+  const tail = wheelWorldPos(-0.42, -31);
+  const tail2 = wheelWorldPos(0.42, -31);
+  const backAngle = state.heading + Math.PI;
+  [tail, tail2].forEach(p => {
+    const spread = (Math.random() - 0.5) * 0.55;
+    const spd = 22 + Math.random() * 24 + (state.curPwm / 255) * 35;
+    state.particles.push({
+      x: p.x, y: p.y,
+      vx: Math.cos(backAngle + spread) * spd,
+      vy: Math.sin(backAngle + spread) * spd,
+      r: 3 + Math.random() * 2.5,
+      grow: 10,
+      life: 0.65, maxLife: 0.65,
+      color: 'rgba(100,116,139,'
+    });
+  });
+}
+
+function spawnBrakeBurst(){
+  const wheels = [wheelWorldPos(-1, -13), wheelWorldPos(1, -13)];
+  wheels.forEach(w => {
+    // Tire smoke puffs
+    for (let i = 0; i < 8; i++){
+      const a = Math.random() * Math.PI * 2;
+      const spd = 18 + Math.random() * 52;
+      state.particles.push({
+        x: w.x, y: w.y,
+        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+        r: 4 + Math.random() * 4, grow: 22,
+        life: 0.55 + Math.random() * 0.25, maxLife: 0.8,
+        color: 'rgba(100,116,139,'
+      });
+    }
+    // Friction sparks
+    for (let i = 0; i < 7; i++){
+      const a = state.heading + Math.PI + (Math.random() - 0.5) * 1.3;
+      const spd = 75 + Math.random() * 95;
+      state.particles.push({
+        x: w.x, y: w.y,
+        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+        r: 2.2, grow: -1.5, spark: true,
+        life: 0.28 + Math.random() * 0.16, maxLife: 0.44,
+        color: Math.random() > 0.4 ? 'rgba(234,88,12,' : 'rgba(220,38,38,'
+      });
+    }
+  });
+}
+
+// =========================================================================
+// Button & Keyboard Events
+// =========================================================================
+['btnFwd','btnBack','btnLeft','btnRight'].forEach(id => {
+  const el = q(id), cmd = el.dataset.cmd;
+  const start = e => { if (q('holdMode').checked){ e.preventDefault(); sendCmd(cmd); } };
+  const end = () => { if (q('holdMode').checked && state.cmd === cmd) sendCmd('stop'); };
+  el.addEventListener('click', () => { if (!q('holdMode').checked) sendCmd(cmd); });
+  el.addEventListener('mousedown', start);
+  el.addEventListener('touchstart', start, {passive:false});
+  el.addEventListener('mouseup', end);
+  el.addEventListener('mouseleave', end);
+  el.addEventListener('touchend', end);
+});
+
+window.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+  if (k === '1'){ setMode(true, false); return; }
+  if (k === '2'){ setMode(false, false); return; }
+  if (k === '3'){ setMode(false, true); return; }
+  if (k === ' '){ state.keys.clear(); sendCmd('stop'); return; }
+  if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
+    state.keys.add(k);
+    state.delayedStopping = false;
+    state.stopOrigin = null;
+    setServoTarget(state.restAngle);
+  }
+});
+window.addEventListener('keyup', e => { state.keys.delete(e.key.toLowerCase()); });
+
+// =========================================================================
+// Main Loop (60 FPS)
+// =========================================================================
+let lastT = performance.now();
+function tick(now){
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  const ac = activeCase();
+
+  // Blue Wi-Fi LED
+  let ledB = true;
+  if (!state.wifiConnected){
+    if (now - state.lastWifi >= 250){ state.lastWifi = now; state.wifiBlink = !state.wifiBlink; }
+    ledB = state.wifiBlink;
+  }
+
+  // Case Red / Green LEDs
+  let ledR = false, ledG = false;
+  if (ac === 1) ledG = true;
+  else if (ac === 2) ledR = true;
+  else {
+    if (now - state.lastCase3 >= state.blinkMs){ state.lastCase3 = now; state.case3Phase = !state.case3Phase; }
+    ledR = !state.case3Phase;
+    ledG =  state.case3Phase;
+  }
+
+  // Smooth Servo Motion
+  const diff = state.servoTarget - state.servoAngle;
+  state.servoAngle += diff * Math.min(1, dt * 18);
+  if (Math.abs(diff) < 0.25) state.servoAngle = state.servoTarget;
+
+  // Drive Inputs
+  let linDir = 0, turnDir = 0;
+  if (state.keys.size > 0){
+    if (state.keys.has('w') || state.keys.has('arrowup')) linDir += 1;
+    if (state.keys.has('s') || state.keys.has('arrowdown')) linDir -= 1;
+    if (state.keys.has('a') || state.keys.has('arrowleft')) turnDir -= 1;
+    if (state.keys.has('d') || state.keys.has('arrowright')) turnDir += 1;
+    state.cmd = linDir > 0 ? 'fwd' : linDir < 0 ? 'back' : turnDir < 0 ? 'left' : turnDir > 0 ? 'right' : 'stop';
+    if (state.cmd !== 'stop') state.lastMove = state.cmd;
+  } else {
+    if (state.cmd === 'fwd') linDir = 1;
+    else if (state.cmd === 'back') linDir = -1;
+    else if (state.cmd === 'left') turnDir = -1;
+    else if (state.cmd === 'right') turnDir = 1;
+  }
+
+  // Case 2 Delayed Stop Ramp-Down
+  let delayRem = 0;
+  if (state.delayedStopping){
+    const el = now - state.delayStart;
+    if (el >= state.stopDelayMs){
+      state.delayedStopping = false;
+      state.curPwm = 0;
+      const dist = Math.round(state.stopDistPx);
+      state.stopPins.push({x:state.carX, y:state.carY, text:`+${dist}px`, color:'#f87171', born:now});
+      if (state.stopPins.length > 5) state.stopPins.shift();
+      log(`Case 2: Vehicle finally stopped after ${(state.stopDelayMs/1000).toFixed(2)} s (rolled ${dist} px!).`);
+      pushHistory(2, 'Case 2 Stop', `${(state.stopDelayMs/1000).toFixed(2)} s • ${dist} px!`);
+    } else {
+      delayRem = state.stopDelayMs - el;
+      const ratio = 1 - el / state.stopDelayMs;
+      state.curPwm = Math.max(ratio > 0.14 ? 65 : 0, Math.round(state.speed * ratio));
+      if (state.lastMove === 'fwd') linDir = 1;
+      else if (state.lastMove === 'back') linDir = -1;
+      else if (state.lastMove === 'left') turnDir = -1;
+      else if (state.lastMove === 'right') turnDir = 1;
+    }
+  } else if (linDir !== 0 || turnDir !== 0){
+    state.curPwm = state.speed;
+  } else {
+    state.curPwm = 0;
+  }
+
+  state.turnSignal = turnDir;
+
+  // Move Car
+  const prevL = wheelWorldPos(-1, -12), prevR = wheelWorldPos(1, -12);
+  const speedScale = state.curPwm / 255;
+  if (state.curPwm > 0){
+    if (turnDir !== 0){
+      const angRate = linDir !== 0 ? (linDir > 0 ? 1 : -1) * turnDir * 1.9 : turnDir * 2.4;
+      state.heading += angRate * speedScale * dt;
+    }
+    if (linDir !== 0){
+      const step = linDir * 195 * speedScale * dt;
+      state.carX += Math.cos(state.heading) * step;
+      state.carY += Math.sin(state.heading) * step;
+      if (state.delayedStopping) state.stopDistPx += Math.abs(step);
+    }
+    state.rotorAngle += (linDir !== 0 ? linDir : 0.7) * speedScale * 440 * dt;
+
+    let wrapped = false;
+    const pad = 34;
+    if (state.carX < -pad){ state.carX = arenaW + pad; wrapped = true; }
+    if (state.carX > arenaW + pad){ state.carX = -pad; wrapped = true; }
+    if (state.carY < -pad){ state.carY = arenaH + pad; wrapped = true; }
+    if (state.carY > arenaH + pad){ state.carY = -pad; wrapped = true; }
+    if (wrapped) state.stopOrigin = null;
+
+    if (!wrapped){
+      const curL = wheelWorldPos(-1, -12), curR = wheelWorldPos(1, -12);
+      const kind = state.delayedStopping ? 'coast' : 'drive';
+      state.trails.push({x1:prevL.x,y1:prevL.y,x2:curL.x,y2:curL.y,kind});
+      state.trails.push({x1:prevR.x,y1:prevR.y,x2:curR.x,y2:curR.y,kind});
+      if (state.trails.length > 950) state.trails.splice(0, state.trails.length - 950);
+    }
+  }
+
+  // Engine Exhaust Particles in Case 1
+  if (state.engine){
+    state.exhaustTimer += dt;
+    const rate = state.curPwm > 0 ? 0.055 : 0.16;
+    if (state.exhaustTimer >= rate){ state.exhaustTimer = 0; spawnExhaust(); }
+  }
+
+  // Update Particles & Shockwaves
+  for (let i = state.particles.length - 1; i >= 0; i--){
+    const p = state.particles[i];
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vx *= 0.94; p.vy *= 0.94;
+    p.r = Math.max(0.5, p.r + p.grow * dt);
+    p.life -= dt;
+    if (p.life <= 0) state.particles.splice(i, 1);
+  }
+  for (let i = state.shockwaves.length - 1; i >= 0; i--){
+    const sw = state.shockwaves[i];
+    sw.r += 210 * dt;
+    sw.alpha -= 1.65 * dt;
+    if (sw.alpha <= 0) state.shockwaves.splice(i, 1);
+  }
+
+  // Buzzer Audio (Case 1 engine hum, Case 2 short beep while moving, Case 3 long beep + emergency alert)
+  let buzLabel = 'SILENT', freq = 0, vol = 0, isBeepMode = false;
+  if (now < state.alertUntil){
+    const el = 380 - (state.alertUntil - now);
+    buzLabel = 'EMERGENCY BEEP';
+    isBeepMode = true;
+    if (el < 120){ freq = 1800; vol = 0.055; }
+    else if (el < 200){ freq = 0; vol = 0; }
+    else { freq = 2200; vol = 0.055; }
+  } else if (state.engine){
+    const mov = state.curPwm > 0;
+    buzLabel = mov ? 'ENGINE REV' : 'ENGINE IDLE';
+    const base = mov ? (115 + state.speed * 68 / 255) : 72;
+    freq = base + (Math.sin(now / (mov ? 16 : 32)) > 0 ? 14 : 0);
+    vol = mov ? 0.032 : 0.017;
+  } else if (ac === 2){
+    const mov = state.curPwm > 0 || state.delayedStopping;
+    if (mov){
+      isBeepMode = true;
+      buzLabel = state.delayedStopping ? 'COAST BEEP' : 'SHORT BEEP';
+      const beepOn = (now % 480) < 70; // Short 70 ms beep every 480 ms
+      if (beepOn){ freq = 920; vol = 0.045; }
+    }
+  } else if (ac === 3){
+    const mov = state.curPwm > 0;
+    if (mov){
+      isBeepMode = true;
+      buzLabel = 'LONG BEEP';
+      const beepOn = (now % 450) < 200; // Long 200 ms beep every 450 ms
+      if (beepOn){ freq = 1280; vol = 0.04; }
+    }
+  }
+  if (state.audioOn && gain && osc && osc2 && audioFilter){
+    audioFilter.frequency.setTargetAtTime(isBeepMode ? 4200 : 520, actx.currentTime, 0.008);
+    osc.type = isBeepMode ? 'square' : 'sawtooth';
+    osc.frequency.setTargetAtTime(Math.max(freq, 1), actx.currentTime, 0.006);
+    osc2.frequency.setTargetAtTime(isBeepMode ? Math.max(freq, 1) : Math.max(freq * 0.5, 1), actx.currentTime, 0.006);
+    gain.gain.setTargetAtTime(vol, actx.currentTime, 0.006);
+  }
+
+  // Render Arena & Cutaway
+  drawArena(now, ac, ledR, ledG, ledB, linDir, turnDir);
+  updateMechanismSvg(ac, now);
+
+  // Update DOM HUD
+  q('ledRed').className = 'dot' + (ledR ? ' red-on' : '');
+  q('ledGreen').className = 'dot' + (ledG ? ' green-on' : '');
+  q('ledBlue').className = 'dot' + (ledB ? ' blue-on' : '');
+  q('wifiDot').className = 'dot' + (ledB ? ' blue-on' : '');
+  q('wifiTxt').textContent = state.espConnected
+    ? 'Connected'
+    : (state.espBaseUrl && state.espPollState === 'searching' ? 'Searching' : 'Offline');
+  updateSignalBanner(ledB);
+
+  const b = q('caseBadge');
+  b.className = 'case-badge c' + ac;
+  q('caseTxt').textContent = ac === 1 ? 'CASE 1: ENGINE ON' : (ac === 2 ? 'CASE 2: ENGINE OFF — NO ASSIST' : 'CASE 3: ENGINE OFF — ASSIST ON');
+  q('modeSub').textContent = ac === 1 ? 'Normal Booster' : (ac === 2 ? 'Weak Braking!' : 'Servo Assist Ready');
+  q('modeSub').style.color = ac === 1 ? 'var(--green)' : (ac === 2 ? 'var(--red)' : 'var(--amber)');
+
+  q('q1').className = 'qbtn q1' + (ac === 1 ? ' active' : '');
+  q('q2').className = 'qbtn q2' + (ac === 2 ? ' active' : '');
+  q('q3').className = 'qbtn q3' + (ac === 3 ? ' active' : '');
+
+  q('engState').textContent = state.engine ? 'ON' : 'OFF';
+  q('btnEngine').className = 'tgl ' + (state.engine ? 'on-green' : 'on-red');
+  q('astState').textContent = state.assist ? 'ON' : 'OFF';
+  q('btnAssist').className = 'tgl ' + (state.assist ? 'on-amber' : '');
+
+  q('btnStop').classList.toggle('pulse-warn', ac === 2 && state.curPwm > 0);
+  q('brakeFlash').classList.toggle('show', now < state.brakingFlashUntil && ac === 3);
+
+  const hdgDeg = ((Math.round(state.heading * 180 / Math.PI) % 360) + 360) % 360;
+  const pct = Math.round(state.curPwm * 100 / 255);
+  q('hudHdg').innerHTML = hdgDeg + '&deg;';
+  q('hudCmd').textContent = state.delayedStopping ? 'COASTING' : state.cmd.toUpperCase();
+  q('hudBuz').textContent = buzLabel;
+  q('hudServo').innerHTML = Math.round(state.servoAngle) + '&deg;';
+  q('servoDeg').innerHTML = Math.round(state.servoAngle) + '&deg;';
+  q('speedoPct').textContent = pct + '%';
+  q('speedoArc').setAttribute('stroke-dasharray', `${(pct / 100) * 80} 110`);
+  q('speedoArc').setAttribute('stroke', state.delayedStopping ? '#ea580c' : (ac === 3 ? '#d97706' : '#2563eb'));
+
+  const map = {fwd:'btnFwd',back:'btnBack',left:'btnLeft',right:'btnRight'};
+  Object.values(map).forEach(id => q(id).classList.remove('active'));
+  if (map[state.cmd] && state.curPwm > 0 && !state.delayedStopping) q(map[state.cmd]).classList.add('active');
+
+  const db = q('delayBanner');
+  if (state.delayedStopping){
+    db.classList.add('show');
+    db.innerHTML = `&#9888; NO ASSIST &mdash; Stopping in ${(delayRem/1000).toFixed(1)} s (${Math.round(state.stopDistPx)} px)`;
+  } else {
+    db.classList.remove('show');
+  }
+
+  requestAnimationFrame(tick);
+}
+
+// =========================================================================
+// Arena Rendering (Proving Ground + Effects + Detailed Vehicle)
+// =========================================================================
+function drawArena(now, ac, ledR, ledG, ledB, linDir, turnDir){
+  ctx.save();
+
+  // Subtle camera shake on Case 3 emergency brake impact
+  if (now < state.shakeUntil){
+    const mag = 5.5 * ((state.shakeUntil - now) / 220);
+    ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+  }
+
+  // Crisp White / Light Engineering Proving Ground Backdrop
+  const bg = ctx.createRadialGradient(arenaW/2, arenaH/2, 30, arenaW/2, arenaH/2, Math.max(arenaW, arenaH)*0.78);
+  bg.addColorStop(0, '#ffffff');
+  bg.addColorStop(0.62, '#f1f5f9');
+  bg.addColorStop(1, '#e2e8f0');
+  ctx.fillStyle = bg;
+  ctx.fillRect(-10, -10, arenaW + 20, arenaH + 20);
+
+  // Blueprint grid
+  const step = 48;
+  ctx.strokeStyle = 'rgba(30,58,138,0.065)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = arenaW/2 % step; x < arenaW; x += step){ ctx.moveTo(x, 0); ctx.lineTo(x, arenaH); }
+  for (let y = arenaH/2 % step; y < arenaH; y += step){ ctx.moveTo(0, y); ctx.lineTo(arenaW, y); }
+  ctx.stroke();
+
+  // Concentric range rings at center
+  const maxR = Math.min(arenaW, arenaH) * 0.42;
+  ctx.strokeStyle = 'rgba(37,99,235,0.12)';
+  ctx.lineWidth = 1.2;
+  [0.45, 0.78, 1.08].forEach(f => {
+    ctx.beginPath();
+    ctx.arc(arenaW/2, arenaH/2, maxR * f, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // Crosshair axes
+  ctx.strokeStyle = 'rgba(37,99,235,0.16)';
+  ctx.setLineDash([7, 9]);
+  ctx.beginPath();
+  ctx.moveTo(arenaW/2, 0); ctx.lineTo(arenaW/2, arenaH);
+  ctx.moveTo(0, arenaH/2); ctx.lineTo(arenaW, arenaH/2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Tire tracks & skid marks (crisp on white surface)
+  for (let i = 0; i < state.trails.length; i++){
+    const t = state.trails[i];
+    const age = Math.max(0.1, (i + 1) / state.trails.length);
+    if (t.kind === 'skid'){
+      ctx.strokeStyle = `rgba(220,38,38,${0.92 * age})`;
+      ctx.lineWidth = 5.5;
+    } else if (t.kind === 'coast'){
+      ctx.strokeStyle = `rgba(234,88,12,${0.78 * age})`;
+      ctx.lineWidth = 4.2;
+    } else {
+      ctx.strokeStyle = `rgba(51,65,85,${0.28 * age})`;
+      ctx.lineWidth = 3;
+    }
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(t.x1, t.y1);
+    ctx.lineTo(t.x2, t.y2);
+    ctx.stroke();
+  }
+
+  // Live Case 2 Rollout Distance Ruler
+  if (state.delayedStopping && state.stopOrigin){
+    ctx.strokeStyle = 'rgba(249,115,22,0.85)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(state.stopOrigin.x, state.stopOrigin.y);
+    ctx.lineTo(state.carX, state.carY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath(); ctx.arc(state.stopOrigin.x, state.stopOrigin.y, 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Stop marker pins (crisp dark contrast on white arena)
+  state.stopPins.forEach(pin => {
+    const fade = Math.max(0.3, 1 - (now - pin.born) / 9000);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = pin.color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(pin.x, pin.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = pin.color === '#fbbf24' ? '#b45309' : '#b91c1c';
+    ctx.font = '800 10.5px -apple-system,sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(pin.text, pin.x, pin.y - 14);
+    ctx.restore();
+  });
+
+  // Expanding shockwave rings
+  state.shockwaves.forEach(sw => {
+    ctx.strokeStyle = sw.color;
+    ctx.globalAlpha = Math.max(0, sw.alpha);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  });
+
+  // Particles (exhaust, tire smoke, sparks)
+  state.particles.forEach(p => {
+    const a = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color + (p.spark ? a : a * 0.42) + ')';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Ground LED beacon halo underneath the car (mirrors Red/Green ESP32 LEDs!)
+  const sc = getCarScale();
+  const haloR = 68 * sc;
+  const haloCol = (ledR && !ledG) ? '239,68,68' : (ledG && !ledR) ? '34,197,94' : '56,189,248';
+  const halo = ctx.createRadialGradient(state.carX, state.carY, 8 * sc, state.carX, state.carY, haloR);
+  halo.addColorStop(0, `rgba(${haloCol},${ac === 3 ? 0.34 : 0.2})`);
+  halo.addColorStop(1, `rgba(${haloCol},0)`);
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(state.carX, state.carY, haloR, 0, Math.PI * 2); ctx.fill();
+
+  // Motion direction vector arrow
+  const arrowLen = (state.curPwm > 0 ? 58 + (state.curPwm / 255) * 26 : 52) * sc;
+  const gx = state.carX + Math.cos(state.heading) * arrowLen;
+  const gy = state.carY + Math.sin(state.heading) * arrowLen;
+  ctx.strokeStyle = turnDir !== 0 ? 'rgba(217,119,6,0.75)' : 'rgba(37,99,235,0.42)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 5]);
+  ctx.beginPath();
+  ctx.moveTo(state.carX, state.carY);
+  ctx.lineTo(gx, gy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Rotating Detailed Top-Down Car (scaled cleanly for PC & mobile)
+  ctx.save();
+  ctx.translate(state.carX, state.carY);
+  ctx.rotate(state.heading);
+  ctx.scale(sc, sc);
+
+  // Soft contact drop shadow on white floor
+  ctx.fillStyle = 'rgba(15,23,42,0.18)';
+  ctx.beginPath();
+  ctx.roundRect(-29, -18, 62, 42, 11);
+  ctx.fill();
+
+  // Subtle LED Headlight Cones
+  const beamStrength = state.engine ? 0.28 : 0.06;
+  const bGrad = ctx.createLinearGradient(28, 0, 128, 0);
+  bGrad.addColorStop(0, `rgba(250,204,21,${beamStrength})`);
+  bGrad.addColorStop(0.55, `rgba(253,224,71,${beamStrength * 0.28})`);
+  bGrad.addColorStop(1, 'rgba(253,224,71,0)');
+  ctx.fillStyle = bGrad;
+  ctx.beginPath(); ctx.moveTo(27, -14); ctx.lineTo(128, -42); ctx.lineTo(128, -2); ctx.lineTo(27, -6); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(27, 6); ctx.lineTo(128, 2); ctx.lineTo(128, 42); ctx.lineTo(27, 14); ctx.fill();
+
+  // Wheels + Brake Clamping Glow
+  const brakeClamp = state.servoAngle > (state.restAngle + (state.brakeAngle - state.restAngle) * 0.45);
+  const wheelCoords = [[-20,-23],[10,-23],[-20,17],[10,17]];
+  wheelCoords.forEach(([wx, wy]) => {
+    ctx.fillStyle = brakeClamp ? '#7f1d1d' : '#111827';
+    ctx.strokeStyle = brakeClamp ? '#f87171' : '#64748b';
+    ctx.lineWidth = 1.5;
+    if (brakeClamp){ ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 10; }
+    ctx.beginPath();
+    ctx.roundRect(wx, wy, 13, 6.5, 2);
+    ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = 0;
+  });
+
+  // Side mirrors
+  ctx.fillStyle = '#1e40af';
+  ctx.beginPath(); ctx.roundRect(5, -20.5, 5, 4, 1.5); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(5, 16.5, 5, 4, 1.5); ctx.fill();
+
+  // Metallic chassis body
+  const bodyGrad = ctx.createLinearGradient(-29, -18, 29, 18);
+  bodyGrad.addColorStop(0, '#0f255c');
+  bodyGrad.addColorStop(0.45, '#1d4ed8');
+  bodyGrad.addColorStop(0.85, '#0284c7');
+  bodyGrad.addColorStop(1, '#38bdf8');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = '#93c5fd';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-29, -17.5, 58, 35, 9);
+  ctx.fill(); ctx.stroke();
+
+  // Hood racing sheen & contour lines
+  ctx.strokeStyle = 'rgba(224,242,254,0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(16, -9); ctx.lineTo(25, -7);
+  ctx.moveTo(16, 9);  ctx.lineTo(25, 7);
+  ctx.stroke();
+
+  // Exhaust tips
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(-31, -10, 3, 4);
+  ctx.fillRect(-31, 6, 3, 4);
+
+  // Tinted windshield & rear glass
+  const glass = ctx.createLinearGradient(4, -12, 16, 12);
+  glass.addColorStop(0, '#0f172a'); glass.addColorStop(0.5, '#1e293b'); glass.addColorStop(1, '#090d16');
+  ctx.fillStyle = glass;
+  ctx.beginPath(); ctx.roundRect(4, -12.5, 13.5, 25, 3.5); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-21, -11.5, 8.5, 23, 2.5); ctx.fill();
+
+  // Roof housing with live RGB ESP32 LED array
+  ctx.fillStyle = '#0f1e45';
+  ctx.strokeStyle = 'rgba(147,197,253,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(-12, -11.5, 15, 23, 4); ctx.fill(); ctx.stroke();
+
+  [
+    {y:-6.5, on:ledR, col:'#ef4444'},
+    {y:0,    on:ledG, col:'#22c55e'},
+    {y:6.5,  on:ledB, col:'#3b82f6'}
+  ].forEach(l => {
+    ctx.fillStyle = l.on ? l.col : '#1e293b';
+    if (l.on){ ctx.shadowColor = l.col; ctx.shadowBlur = 12; }
+    ctx.beginPath(); ctx.arc(-4.5, l.y, 2.8, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+
+  // Front LED DRL Strips
+  ctx.fillStyle = state.engine ? '#e0f2fe' : '#64748b';
+  ctx.beginPath(); ctx.roundRect(27.2, -13, 2.5, 7, 1); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(27.2, 6, 2.5, 7, 1); ctx.fill();
+
+  // Animated Turn Signals
+  const blinkOn = Math.floor(now / 170) % 2 === 0;
+  if (state.turnSignal < 0 && blinkOn){
+    ctx.fillStyle = '#fbbf24'; ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(25, -14, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-26, -14, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  if (state.turnSignal > 0 && blinkOn){
+    ctx.fillStyle = '#fbbf24'; ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(25, 14, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-26, 14, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  // Intense Tail / Brake Light Bar + Ground Reflection
+  const brakingNow = (now < state.brakingFlashUntil) || state.delayedStopping || brakeClamp;
+  if (brakingNow){
+    const rGlow = ctx.createRadialGradient(-32, 0, 2, -36, 0, 28);
+    rGlow.addColorStop(0, 'rgba(239,68,68,0.6)');
+    rGlow.addColorStop(1, 'rgba(239,68,68,0)');
+    ctx.fillStyle = rGlow;
+    ctx.beginPath(); ctx.arc(-34, 0, 28, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = brakingNow ? '#ff3b3b' : '#7f1d1d';
+  if (brakingNow){ ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 16; }
+  ctx.beginPath(); ctx.roundRect(-30.2, -13.5, 3.2, 9, 1); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-30.2, 4.5, 3.2, 9, 1); ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Front directional chevron
+  ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(19.5, -4.5); ctx.lineTo(24.5, 0); ctx.lineTo(19.5, 4.5); ctx.stroke();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+// =========================================================================
+// High-Detail Servo Linkage Cutaway Updater
+// =========================================================================
+function updateMechanismSvg(ac, now){
+  const deg = state.servoAngle;
+  const span = (state.brakeAngle - state.restAngle) || 1;
+  const frac = Math.max(0, Math.min(1, (deg - state.restAngle) / span));
+
+  // Rotate servo horn around (61, 58)
+  q('servoHorn').setAttribute('transform', `translate(61,58) rotate(${deg})`);
+
+  // Sweep arc from restAngle -> live deg
+  const startR = (state.restAngle - 90) * Math.PI / 180;
+  const curR = (deg - 90) * Math.PI / 180;
+  const sx = 61 + Math.cos(startR) * 34, sy = 58 + Math.sin(startR) * 34;
+  const ex = 61 + Math.cos(curR) * 34, ey = 58 + Math.sin(curR) * 34;
+  const large = Math.abs(deg - state.restAngle) > 180 ? 1 : 0;
+  const sweepFlag = deg >= state.restAngle ? 1 : 0;
+  q('servoSweepFill').setAttribute('d', `M ${sx.toFixed(1)} ${sy.toFixed(1)} A 34 34 0 ${large} ${sweepFlag} ${ex.toFixed(1)} ${ey.toFixed(1)}`);
+
+  // Pushrod tip coords (horn length 28)
+  const rad = deg * Math.PI / 180;
+  const tipX = 61 + Math.sin(rad) * 28;
+  const tipY = 58 - Math.cos(rad) * 28;
+
+  // Slide brake caliper pad onto rotor edge (rotor centered x=248, r=41 -> edge x=207)
+  const padX = 186 + frac * 18;
+  q('caliperPad').setAttribute('transform', `translate(${padX - 190}, 0)`);
+  q('pushRod').setAttribute('x1', tipX.toFixed(1));
+  q('pushRod').setAttribute('y1', tipY.toFixed(1));
+  q('pushRod').setAttribute('x2', padX.toFixed(1));
+  q('pushRod').setAttribute('y2', '58');
+  q('padPin').setAttribute('cx', padX.toFixed(1));
+
+  // Clamp force & visual heat glow
+  const clamped = frac > 0.65;
+  q('padBody').setAttribute('fill', clamped ? '#dc2626' : (frac > 0.2 ? '#d97706' : '#475569'));
+  q('padBody').setAttribute('stroke', clamped ? '#7f1d1d' : '#1e293b');
+  q('rotorHeatRing').setAttribute('opacity', clamped ? (0.45 + 0.35 * Math.sin(now / 70)).toFixed(2) : '0');
+  q('svgSparks').setAttribute('opacity', (now < state.sparkUntil && clamped) ? (0.5 + 0.5 * Math.sin(now / 30)).toFixed(2) : '0');
+
+  q('rotorSpokes').setAttribute('transform', `rotate(${state.rotorAngle})`);
+
+  const clampPct = Math.round(frac * 100);
+  q('clampFill').style.width = clampPct + '%';
+  q('clampPct').textContent = clampPct + '%';
+  q('mechStateLbl').textContent = clamped ? 'CLAMPED — BRAKING' : (frac > 0.15 ? 'ENGAGING...' : 'RELEASED');
+  q('mechStateLbl').style.color = clamped ? '#dc2626' : (ac === 3 ? '#b45309' : '#0284c7');
+}
+
+// Restore saved ESP32 personal IP if available
+try {
+  const savedIp = localStorage.getItem('esp32_ip');
+  if (savedIp) q('espIpInput').value = savedIp;
+} catch(_){}
+
+// Boot
+resizeCanvas();
+resetCar();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

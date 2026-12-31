@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: emergency-brake-assist
+    runtime: static
+    staticPublishPath: ./web_preview
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: public, max-age=0, must-revalidate
