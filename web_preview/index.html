@@ -765,6 +765,10 @@ const state = {
   espLastRssi: 0,
   espActiveIp: '',
   espFailCount: 0,
+  espLastErr: '',
+  espLedR: false,
+  espLedG: false,
+  espLedB: false,
   autoDemoTimers: [],
   autoDemoRunning: false,
 
@@ -997,6 +1001,10 @@ function applyEspStatus(d){
   state.wifiConnected = true;
   state.espActiveIp = d.ip || state.espBaseUrl.replace(/^https?:\/\//,'');
   state.espLastRssi = d.rssi || 0;
+  state.espLastErr = '';
+  state.espLedR = !!d.ledR;
+  state.espLedG = !!d.ledG;
+  state.espLedB = !!d.ledB;
   // Only mirror ESP32 readings to the UI when in LIVE mode
   if (state.controlMode === 'live'){
     state.engine = !!d.engine;
@@ -1023,12 +1031,16 @@ function pollEsp32(){
   fetch(state.espBaseUrl + '/api/status', {cache:'no-store', signal: ctrl.signal})
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => { clearTimeout(tid); espBusy = false; applyEspStatus(d); })
-    .catch(() => {
+    .catch(err => {
       clearTimeout(tid); espBusy = false;
       state.espFailCount++;
       state.espConnected = false;
       state.espPollState = state.espFailCount >= 2 ? 'disconnected' : 'searching';
       state.wifiConnected = false;
+      const isHttpsMixed = window.location.protocol === 'https:' && /^http:\/\//i.test(state.espBaseUrl);
+      state.espLastErr = isHttpsMixed
+        ? 'Blocked by HTTPS (Mixed Content) — open http://localhost:8080/ or allow Insecure Content in Chrome'
+        : (err && err.name === 'AbortError' ? 'Timeout — check IP & same Wi-Fi' : 'Cannot reach ESP32 IP');
     });
 }
 setInterval(() => { if (state.espBaseUrl) pollEsp32(); }, 350);
@@ -1096,8 +1108,9 @@ function updateSignalBanner(ledB){
   } else {
     modeClass = 'st-disconnected';
     title.textContent = 'ESP32 SIGNAL: DISCONNECTED';
+    const errHint = state.espLastErr ? state.espLastErr : `No response from ${state.espBaseUrl} • Check Wi-Fi / IP`;
     sub.textContent = state.espBaseUrl
-      ? `No response from ${state.espBaseUrl} • Check Wi-Fi / IP • ${transferTxt}`
+      ? `${errHint} • ${transferTxt}`
       : `No ESP32 connected • ${transferTxt}`;
     dot.className = 'dot' + (ledB ? ' red-on' : '');
   }
@@ -1377,9 +1390,13 @@ function tick(now){
     ledB = state.wifiBlink;
   }
 
-  // Case Red / Green LEDs
+  // Case Red / Green LEDs (mirror exact ESP32 pin states in LIVE mode!)
   let ledR = false, ledG = false;
-  if (ac === 1) ledG = true;
+  if (state.controlMode === 'live' && state.espConnected){
+    ledR = state.espLedR;
+    ledG = state.espLedG;
+    ledB = state.espLedB;
+  } else if (ac === 1) ledG = true;
   else if (ac === 2) ledR = true;
   else {
     if (now - state.lastCase3 >= state.blinkMs){ state.lastCase3 = now; state.case3Phase = !state.case3Phase; }
