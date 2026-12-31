@@ -761,6 +761,7 @@ const state = {
   // Real ESP32 IP Connection State (ONLY true after actual ESP32 HTTP response!)
   espConnected: false,
   espBaseUrl: '',
+  cloudMode: false,
   espPollState: 'disconnected', // 'connected' | 'searching' | 'disconnected'
   espLastRssi: 0,
   espActiveIp: '',
@@ -941,7 +942,10 @@ function normalizeEspUrl(raw){
   return s;
 }
 function shouldSendToEsp(){
-  return state.controlMode === 'live' && state.espConnected && !!state.espBaseUrl;
+  return state.controlMode === 'live' && state.espConnected && (!!state.espBaseUrl || state.cloudMode);
+}
+function espApiBase(){
+  return state.cloudMode ? '' : state.espBaseUrl;
 }
 function toggleEspConnection(){
   if (state.espBaseUrl){
@@ -984,15 +988,54 @@ function toggleEspConnection(){
 }
 function espSend(path){
   if (!shouldSendToEsp()) return;
-  fetch(state.espBaseUrl + path, {cache:'no-store'})
+  fetch(espApiBase() + path, {cache:'no-store'})
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(applyEspStatus)
+    .then(d => {
+      if (state.cloudMode) applyCloudStatus(d);
+      else applyEspStatus(d);
+    })
     .catch(() => {
       state.espFailCount++;
       state.espConnected = false;
       state.espPollState = state.espFailCount >= 2 ? 'disconnected' : 'searching';
       state.wifiConnected = false;
     });
+}
+function applyCloudStatus(d){
+  state.cloudMode = true;
+  state.espFailCount = 0;
+  if (d.online){
+    state.espConnected = true;
+    state.espPollState = 'connected';
+    state.wifiConnected = true;
+    state.espActiveIp = d.ip || '';
+    state.espLastRssi = d.rssi || 0;
+    state.espLastErr = '';
+    state.espLedR = !!d.ledR;
+    state.espLedG = !!d.ledG;
+    state.espLedB = !!d.ledB;
+    if (d.ip) q('espIpInput').value = d.ip;
+    if (state.controlMode === 'live'){
+      state.engine = !!d.engine;
+      state.assist = !!d.assist;
+      document.body.setAttribute('data-case', d.activeCase || activeCase());
+      state.cmd = d.cmd || 'stop';
+      state.delayedStopping = !!d.delayedStopping;
+      state.curPwm = state.cmd === 'stop' && !state.delayedStopping ? 0 : (d.speed || state.speed);
+      state.speed = d.speed || state.speed;
+      state.restAngle = d.restAngle ?? state.restAngle;
+      state.brakeAngle = d.brakeAngle ?? state.brakeAngle;
+      q('lblRest').innerHTML = state.restAngle + '&deg;';
+      q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
+      setServoTarget(d.servoAngle ?? state.servoTarget);
+      if (d.event) log('[ESP32 LIVE] ' + d.event);
+    }
+  } else {
+    state.espConnected = false;
+    state.espPollState = 'disconnected';
+    state.wifiConnected = false;
+    state.espLastErr = 'Waiting for ESP32 to come online & sync with Render...';
+  }
 }
 function applyEspStatus(d){
   state.espFailCount = 0;
@@ -1024,33 +1067,55 @@ function applyEspStatus(d){
 }
 let espBusy = false;
 function pollEsp32(){
-  if (!state.espBaseUrl || espBusy) return;
+  if (espBusy) return;
+  if (!state.espBaseUrl && !state.cloudMode) return;
   espBusy = true;
   const ctrl = new AbortController();
-  const tid = setTimeout(() => ctrl.abort(), 1400);
-  fetch(state.espBaseUrl + '/api/status', {cache:'no-store', signal: ctrl.signal})
+  const tid = setTimeout(() => ctrl.abort(), 1600);
+  fetch(espApiBase() + '/api/status', {cache:'no-store', signal: ctrl.signal})
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(d => { clearTimeout(tid); espBusy = false; applyEspStatus(d); })
+    .then(d => {
+      clearTimeout(tid); espBusy = false;
+      if (d && d.serverMode === 'cloud' && !state.espBaseUrl) applyCloudStatus(d);
+      else applyEspStatus(d);
+    })
     .catch(err => {
       clearTimeout(tid); espBusy = false;
       state.espFailCount++;
       state.espConnected = false;
       state.espPollState = state.espFailCount >= 2 ? 'disconnected' : 'searching';
       state.wifiConnected = false;
-      const isHttpsMixed = window.location.protocol === 'https:' && /^http:\/\//i.test(state.espBaseUrl);
+      const isHttpsMixed = !state.cloudMode && window.location.protocol === 'https:' && /^http:\/\//i.test(state.espBaseUrl);
       state.espLastErr = isHttpsMixed
-        ? 'Blocked by HTTPS (Mixed Content) — open http://localhost:8080/ or allow Insecure Content in Chrome'
-        : (err && err.name === 'AbortError' ? 'Timeout — check IP & same Wi-Fi' : 'Cannot reach ESP32 IP');
+        ? 'Blocked by HTTPS (Mixed Content) — disconnect IP to use Cloud Sync!'
+        : (err && err.name === 'AbortError' ? 'Timeout — check IP & same Wi-Fi' : 'Cannot reach ESP32');
     });
 }
-setInterval(() => { if (state.espBaseUrl) pollEsp32(); }, 350);
+setInterval(() => { if (state.espBaseUrl || state.cloudMode) pollEsp32(); }, 350);
+
+// Auto-connect to Cloud Relay (same-origin /api/status) on Render — zero Mixed Content!
+async function checkCloudRelay(){
+  if (state.espBaseUrl) return;
+  try {
+    const r = await fetch('/api/status', {cache:'no-store'});
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.serverMode === 'cloud'){
+      q('httpsWarn').classList.remove('show');
+      applyCloudStatus(d);
+      if (d.online && state.controlMode !== 'live') setControlMode('live');
+    }
+  } catch(_){}
+}
+setTimeout(checkCloudRelay, 250);
+setInterval(() => { if (!state.espBaseUrl && !state.cloudMode) checkCloudRelay(); }, 3000);
 
 // Auto-detect ESP32 when user connects their Wi-Fi to BrakeAssist-ESP32 (192.168.4.1)
 // or when the previously saved ESP32 IP becomes reachable on the same Wi-Fi.
 let autoDetectPaused = false;
 let autoDetectBusy = false;
 async function autoDetectEsp32(){
-  if (autoDetectPaused || state.espBaseUrl || autoDetectBusy) return;
+  if (autoDetectPaused || state.espBaseUrl || state.cloudMode || autoDetectBusy) return;
   // Avoid noisy blocked mixed-content requests on HTTPS unless user explicitly clicks Connect IP
   if (window.location.protocol === 'https:') return;
   autoDetectBusy = true;
@@ -1094,11 +1159,13 @@ function updateSignalBanner(ledB){
     ? (state.espConnected ? 'LIVE: Sending to ESP32' : 'LIVE mode waiting for ESP32')
     : 'SIMULATION: Local only (not transferring to ESP32)';
 
-  if (state.espConnected && state.espBaseUrl){
+  if (state.espConnected && (state.espBaseUrl || state.cloudMode)){
     modeClass = 'st-connected';
     title.textContent = '✓ ESP32 CONNECTION ESTABLISHED';
+    const viaTxt = state.cloudMode ? 'Cloud Sync (HTTPS)' : 'Direct IP';
+    const ipPart = state.espActiveIp ? ` • IP ${state.espActiveIp}` : '';
     const rssiTxt = state.espLastRssi ? ` • ${state.espLastRssi} dBm` : '';
-    sub.textContent = `Connected to http://${state.espActiveIp || state.espBaseUrl.replace(/^https?:\/\//,'')}${rssiTxt} • ${transferTxt}`;
+    sub.textContent = `${viaTxt}${ipPart}${rssiTxt} • ${transferTxt}`;
     dot.className = 'dot blue-on';
   } else if (state.espBaseUrl && state.espPollState === 'searching'){
     modeClass = 'st-searching';
@@ -1108,10 +1175,8 @@ function updateSignalBanner(ledB){
   } else {
     modeClass = 'st-disconnected';
     title.textContent = 'ESP32 SIGNAL: DISCONNECTED';
-    const errHint = state.espLastErr ? state.espLastErr : `No response from ${state.espBaseUrl} • Check Wi-Fi / IP`;
-    sub.textContent = state.espBaseUrl
-      ? `${errHint} • ${transferTxt}`
-      : `No ESP32 connected • ${transferTxt}`;
+    const errHint = state.espLastErr ? state.espLastErr : (state.cloudMode ? 'Waiting for ESP32 cloud sync' : 'No ESP32 connected');
+    sub.textContent = `${errHint} • ${transferTxt}`;
     dot.className = 'dot' + (ledB ? ' red-on' : '');
   }
   bar.className = 'signal-bar ' + modeClass;

@@ -1,5 +1,7 @@
-FROM nginx:alpine
-COPY web_preview/ /usr/share/nginx/html/
+FROM node:20-alpine
+WORKDIR /app
+COPY server.js ./
+COPY web_preview ./web_preview
 ENV PORT=10000
 EXPOSE 10000
-CMD ["sh", "-c", "printf 'server { listen %s; root /usr/share/nginx/html; index index.html; location / { try_files $uri $uri/ /index.html; } }\n' \"$PORT\" > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+CMD ["node", "server.js"]
