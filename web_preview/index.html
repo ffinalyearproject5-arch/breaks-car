@@ -952,10 +952,12 @@ function toggleEspConnection(){
     q('ipConnBtn').textContent = 'Connect IP';
     q('ipConnBtn').className = 'ip-btn';
     q('httpsWarn').classList.remove('show');
+    autoDetectPaused = true;
     log('ESP32 disconnected.');
     updateSignalBanner(false);
     return;
   }
+  autoDetectPaused = false;
   const url = normalizeEspUrl(q('espIpInput').value);
   if (!url){ log('Please enter a valid ESP32 IP (e.g. 192.168.1.184 or 192.168.4.1).'); return; }
   try { localStorage.setItem('esp32_ip', q('espIpInput').value.trim()); } catch(_){}
@@ -1029,6 +1031,48 @@ function pollEsp32(){
 }
 setInterval(() => { if (state.espBaseUrl) pollEsp32(); }, 350);
 
+// Auto-detect ESP32 when user connects their Wi-Fi to BrakeAssist-ESP32 (192.168.4.1)
+// or when the previously saved ESP32 IP becomes reachable on the same Wi-Fi.
+let autoDetectPaused = false;
+let autoDetectBusy = false;
+async function autoDetectEsp32(){
+  if (autoDetectPaused || state.espBaseUrl || autoDetectBusy) return;
+  // Avoid noisy blocked mixed-content requests on HTTPS unless user explicitly clicks Connect IP
+  if (window.location.protocol === 'https:') return;
+  autoDetectBusy = true;
+  const candidates = [];
+  const typed = normalizeEspUrl(q('espIpInput').value);
+  if (typed) candidates.push(typed);
+  try {
+    const saved = normalizeEspUrl(localStorage.getItem('esp32_ip') || '');
+    if (saved && !candidates.includes(saved)) candidates.push(saved);
+  } catch(_){}
+  if (!candidates.includes('http://192.168.4.1')) candidates.push('http://192.168.4.1');
+
+  for (const url of candidates){
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 900);
+      const r = await fetch(url + '/api/status', {cache:'no-store', signal: ctrl.signal});
+      clearTimeout(tid);
+      if (!r.ok) continue;
+      const d = await r.json();
+      if (d && typeof d.activeCase !== 'undefined'){
+        state.espBaseUrl = url;
+        q('espIpInput').value = url.replace(/^https?:\/\//,'');
+        q('ipConnBtn').textContent = 'Disconnect';
+        q('ipConnBtn').className = 'ip-btn disc';
+        applyEspStatus(d);
+        log(`Auto-connected to ESP32 at ${url}!`);
+        break;
+      }
+    } catch(_){}
+  }
+  autoDetectBusy = false;
+}
+setInterval(autoDetectEsp32, 3000);
+setTimeout(autoDetectEsp32, 600);
+
 function updateSignalBanner(ledB){
   const bar = q('signalBar'), title = q('sigTitle'), sub = q('sigSub'), dot = q('sigBigDot');
   let modeClass = 'st-disconnected';
@@ -1038,9 +1082,9 @@ function updateSignalBanner(ledB){
 
   if (state.espConnected && state.espBaseUrl){
     modeClass = 'st-connected';
-    title.textContent = 'ESP32 SIGNAL: CONNECTED';
+    title.textContent = '✓ ESP32 CONNECTION ESTABLISHED';
     const rssiTxt = state.espLastRssi ? ` • ${state.espLastRssi} dBm` : '';
-    sub.textContent = `IP http://${state.espActiveIp || state.espBaseUrl.replace(/^https?:\/\//,'')}${rssiTxt} • ${transferTxt}`;
+    sub.textContent = `Connected to http://${state.espActiveIp || state.espBaseUrl.replace(/^https?:\/\//,'')}${rssiTxt} • ${transferTxt}`;
     dot.className = 'dot blue-on';
   } else if (state.espBaseUrl && state.espPollState === 'searching'){
     modeClass = 'st-searching';
