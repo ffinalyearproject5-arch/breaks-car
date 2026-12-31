@@ -766,6 +766,7 @@ const state = {
   espConnected: false,
   espBaseUrl: '',
   cloudMode: false,
+  sameOriginKind: '', // '' | 'cloud' | 'esp32'
   espPollState: 'disconnected', // 'connected' | 'searching' | 'disconnected'
   espLastRssi: 0,
   espActiveIp: '',
@@ -1048,12 +1049,14 @@ function espSend(path){
 }
 function applyCloudStatus(d){
   state.cloudMode = true;
+  state.sameOriginKind = (d.serverMode === 'esp32') ? 'esp32' : 'cloud';
   state.espFailCount = 0;
-  if (d.online){
+  const isOnline = (d.serverMode === 'esp32') ? true : !!d.online;
+  if (isOnline){
     state.espConnected = true;
     state.espPollState = 'connected';
     state.wifiConnected = true;
-    state.espActiveIp = d.ip || '';
+    state.espActiveIp = d.ip || window.location.hostname || '';
     state.espLastRssi = d.rssi || 0;
     state.espLastErr = '';
     state.espLedR = !!d.ledR;
@@ -1082,7 +1085,7 @@ function applyCloudStatus(d){
         state.hwBuzzerMuted = d.buzzerMuted;
         updateHwBuzzerUi();
       }
-      if (d.event) log('[ESP32 LIVE] ' + d.event);
+      if (d.event) log((state.sameOriginKind === 'esp32' ? '[ESP32] ' : '[ESP32 LIVE] ') + d.event);
     }
   } else {
     state.espConnected = false;
@@ -1135,7 +1138,7 @@ function pollEsp32(){
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
       clearTimeout(tid); espBusy = false;
-      if (d && d.serverMode === 'cloud' && !state.espBaseUrl) applyCloudStatus(d);
+      if (d && (d.serverMode === 'cloud' || d.serverMode === 'esp32') && !state.espBaseUrl) applyCloudStatus(d);
       else applyEspStatus(d);
     })
     .catch(err => {
@@ -1150,23 +1153,23 @@ function pollEsp32(){
         : (err && err.name === 'AbortError' ? 'Timeout — check IP & same Wi-Fi' : 'Cannot reach ESP32');
     });
 }
-setInterval(() => { if (state.espBaseUrl || state.cloudMode) pollEsp32(); }, 350);
+setInterval(() => { if (state.espBaseUrl || state.cloudMode) pollEsp32(); }, 250);
 
-// Auto-connect to Cloud Relay (same-origin /api/status) on Render — zero Mixed Content!
+// Auto-connect to same-origin API (Direct ESP32 offline OR Render Cloud Relay)
 async function checkCloudRelay(){
   if (state.espBaseUrl) return;
   try {
     const r = await fetch('/api/status', {cache:'no-store'});
     if (!r.ok) return;
     const d = await r.json();
-    if (d && d.serverMode === 'cloud'){
+    if (d && (d.serverMode === 'cloud' || d.serverMode === 'esp32')){
       q('httpsWarn').classList.remove('show');
       applyCloudStatus(d);
-      if (d.online && state.controlMode !== 'live') setControlMode('live');
+      if ((d.serverMode === 'esp32' || d.online) && state.controlMode !== 'live') setControlMode('live');
     }
   } catch(_){}
 }
-setTimeout(checkCloudRelay, 250);
+setTimeout(checkCloudRelay, 150);
 setInterval(() => { if (!state.espBaseUrl && !state.cloudMode) checkCloudRelay(); }, 3000);
 
 // Auto-detect ESP32 when user connects their Wi-Fi to BrakeAssist-ESP32 (192.168.4.1)
@@ -1221,7 +1224,9 @@ function updateSignalBanner(ledB){
   if (state.espConnected && (state.espBaseUrl || state.cloudMode)){
     modeClass = 'st-connected';
     title.textContent = '✓ ESP32 CONNECTION ESTABLISHED';
-    const viaTxt = state.cloudMode ? 'Cloud Sync (HTTPS)' : 'Direct IP';
+    const viaTxt = state.sameOriginKind === 'esp32'
+      ? 'Direct ESP32 Wi-Fi (Offline)'
+      : (state.cloudMode ? 'Cloud Sync (HTTPS)' : 'Direct IP');
     const ipPart = state.espActiveIp ? ` • IP ${state.espActiveIp}` : '';
     const rssiTxt = state.espLastRssi ? ` • ${state.espLastRssi} dBm` : '';
     sub.textContent = `${viaTxt}${ipPart}${rssiTxt} • ${transferTxt}`;
