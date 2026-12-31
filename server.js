@@ -143,7 +143,7 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/api/servo') {
     const t = (params.get('test') || '').toLowerCase();
-    if (t === 'rest' || t === 'brake') {
+    if (t === 'rest' || t === 'brake' || t === 'cycle') {
       enqueueCmd(`SERVO:${t}`);
     }
     sendJson(res, 200, currentStatusPayload());

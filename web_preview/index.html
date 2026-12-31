@@ -715,7 +715,8 @@ details[open] summary{color:#0f172a}
             <span>Rest: <strong id="lblRest">0&deg;</strong></span>
             <span>Brake: <strong id="lblBrake">50&deg;</strong></span>
           </div>
-          <div class="mech-note">Default pushrod cutaway &mdash; paste your ChatGPT mechanism details to match your exact linkage.</div>
+          <button id="btnServoSim" class="demo-btn" style="margin-top:8px;border-style:solid;border-color:#dc2626;background:linear-gradient(180deg,#fef2f2,#fee2e2);color:#b91c1c" onclick="runServoBrakeTest()">&#9654; Test Servo Brake Cycle (0&deg; &rarr; 50&deg; &rarr; Hold 2.5s &rarr; 0&deg;)</button>
+          <div class="mech-note">Gradual apply (0&deg;&rarr;50&deg;) &bull; Hold 2.5 s &bull; Gradual release (50&deg;&rarr;0&deg;)</div>
         </div>
       </div>
 
@@ -782,6 +783,14 @@ const state = {
   brakeAngle: 50,
   servoAngle: 0,
   servoTarget: 0,
+  // Gradual external brake servo cycle: 0 -> 50 -> HOLD (2.5s) -> 0
+  servoCyclePhase: 0,   // 0=IDLE, 1=APPLYING, 2=HOLDING, 3=RELEASING
+  servoCycleStartDeg: 0,
+  servoCycleStartMs: 0,
+  servoSweepUpMs: 750,
+  servoHoldMs: 2500,
+  servoSweepDownMs: 850,
+  espServoPhase: 'IDLE',
 
   stopDelayMs: 1800,
   blinkMs: 350,
@@ -879,6 +888,10 @@ function toggleWifi(){
 // =========================================================================
 // LIVE <-> SIMULATION Toggle (strictly separates real ESP32 transfer!)
 // =========================================================================
+function setServoTarget(deg){
+  state.servoCyclePhase = 0;
+  state.servoTarget = Math.max(0, Math.min(180, deg));
+}
 function setControlMode(mode){
   state.controlMode = (mode === 'live') ? 'live' : 'sim';
   q('btnModeLive').className = 'dt-btn' + (state.controlMode === 'live' ? ' active-live' : '');
@@ -1014,6 +1027,7 @@ function applyCloudStatus(d){
     state.espLedR = !!d.ledR;
     state.espLedG = !!d.ledG;
     state.espLedB = !!d.ledB;
+    state.espServoPhase = d.servoPhase || 'IDLE';
     if (d.ip) q('espIpInput').value = d.ip;
     if (state.controlMode === 'live'){
       state.engine = !!d.engine;
@@ -1027,7 +1041,7 @@ function applyCloudStatus(d){
       state.brakeAngle = d.brakeAngle ?? state.brakeAngle;
       q('lblRest').innerHTML = state.restAngle + '&deg;';
       q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
-      setServoTarget(d.servoAngle ?? state.servoTarget);
+      if (state.servoCyclePhase === 0) setServoTarget(d.servoAngle ?? state.servoTarget);
       if (d.event) log('[ESP32 LIVE] ' + d.event);
     }
   } else {
@@ -1048,6 +1062,7 @@ function applyEspStatus(d){
   state.espLedR = !!d.ledR;
   state.espLedG = !!d.ledG;
   state.espLedB = !!d.ledB;
+  state.espServoPhase = d.servoPhase || 'IDLE';
   // Only mirror ESP32 readings to the UI when in LIVE mode
   if (state.controlMode === 'live'){
     state.engine = !!d.engine;
@@ -1061,7 +1076,7 @@ function applyEspStatus(d){
     state.brakeAngle = d.brakeAngle ?? state.brakeAngle;
     q('lblRest').innerHTML = state.restAngle + '&deg;';
     q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
-    setServoTarget(d.servoAngle ?? state.servoTarget);
+    if (state.servoCyclePhase === 0) setServoTarget(d.servoAngle ?? state.servoTarget);
     if (d.event) log('[ESP32] ' + d.event);
   }
 }
@@ -1191,7 +1206,28 @@ function toggleFullscreen(){
 // =========================================================================
 function activeCase(){ return state.engine ? 1 : (state.assist ? 3 : 2); }
 function log(msg){ q('eventLog').textContent = msg; }
-function setServoTarget(deg){ state.servoTarget = Math.max(0, Math.min(180, deg)); }
+function startServoBrakeCycle(withBeep){
+  const now = performance.now();
+  state.servoCyclePhase = 1;
+  state.servoCycleStartDeg = state.servoAngle;
+  state.servoCycleStartMs = now;
+  if (withBeep){
+    state.alertUntil = now + 380;
+    state.brakingFlashUntil = now + 750;
+    state.sparkUntil = now + 750;
+    playScreech();
+  }
+}
+function runServoBrakeTest(){
+  if (shouldSendToEsp()){
+    espSend('/api/servo?test=cycle');
+    startServoBrakeCycle(true);
+    log(`[LIVE ESP32] Servo Brake Cycle triggered: ${state.restAngle}° → ${state.brakeAngle}° → Hold ${(state.servoHoldMs/1000).toFixed(1)}s → ${state.restAngle}°`);
+  } else {
+    startServoBrakeCycle(true);
+    log(`[BRAKE TEST] Servo gradually applying ${state.restAngle}° → ${state.brakeAngle}° → Hold ${(state.servoHoldMs/1000).toFixed(1)}s → ${state.restAngle}°`);
+  }
+}
 
 function pushHistory(caseNum, label, detail){
   state.history.unshift({caseNum, label, detail});
@@ -1235,10 +1271,10 @@ function setMode(eng, ast){
 
 function triggerEmergencyEffects(){
   const now = performance.now();
-  setServoTarget(state.brakeAngle);
+  startServoBrakeCycle(false);
   state.alertUntil = now + 380;
   state.brakingFlashUntil = now + 750;
-  state.sparkUntil = now + 500;
+  state.sparkUntil = now + 750;
   state.shakeUntil = now + 220;
   addSkidBurst();
   spawnBrakeBurst();
@@ -1469,10 +1505,44 @@ function tick(now){
     ledG =  state.case3Phase;
   }
 
-  // Smooth Servo Motion
-  const diff = state.servoTarget - state.servoAngle;
-  state.servoAngle += diff * Math.min(1, dt * 18);
-  if (Math.abs(diff) < 0.25) state.servoAngle = state.servoTarget;
+  // Smooth Gradual Servo Brake Cycle (0 -> 50 -> Hold 2.5s -> 0)
+  if (state.servoCyclePhase === 1){
+    const el = now - state.servoCycleStartMs;
+    if (el >= state.servoSweepUpMs){
+      state.servoAngle = state.brakeAngle;
+      state.servoTarget = state.brakeAngle;
+      state.servoCyclePhase = 2; // HOLD at 50 deg
+      state.servoCycleStartMs = now;
+      state.sparkUntil = now + 350;
+    } else {
+      const t = el / state.servoSweepUpMs;
+      state.servoAngle = state.servoCycleStartDeg + (state.brakeAngle - state.servoCycleStartDeg) * t;
+      state.servoTarget = state.servoAngle;
+    }
+  } else if (state.servoCyclePhase === 2){
+    state.servoAngle = state.brakeAngle;
+    const el = now - state.servoCycleStartMs;
+    if (el >= state.servoHoldMs){
+      state.servoCyclePhase = 3; // GRADUAL RELEASE 50 -> 0
+      state.servoCycleStartDeg = state.brakeAngle;
+      state.servoCycleStartMs = now;
+    }
+  } else if (state.servoCyclePhase === 3){
+    const el = now - state.servoCycleStartMs;
+    if (el >= state.servoSweepDownMs){
+      state.servoAngle = state.restAngle;
+      state.servoTarget = state.restAngle;
+      state.servoCyclePhase = 0; // IDLE
+    } else {
+      const t = el / state.servoSweepDownMs;
+      state.servoAngle = state.servoCycleStartDeg + (state.restAngle - state.servoCycleStartDeg) * t;
+      state.servoTarget = state.servoAngle;
+    }
+  } else {
+    const diff = state.servoTarget - state.servoAngle;
+    state.servoAngle += diff * Math.min(1, dt * 10);
+    if (Math.abs(diff) < 0.2) state.servoAngle = state.servoTarget;
+  }
 
   // Drive Inputs
   let linDir = 0, turnDir = 0;
@@ -1997,8 +2067,25 @@ function updateMechanismSvg(ac, now){
   const clampPct = Math.round(frac * 100);
   q('clampFill').style.width = clampPct + '%';
   q('clampPct').textContent = clampPct + '%';
-  q('mechStateLbl').textContent = clamped ? 'CLAMPED — BRAKING' : (frac > 0.15 ? 'ENGAGING...' : 'RELEASED');
-  q('mechStateLbl').style.color = clamped ? '#dc2626' : (ac === 3 ? '#b45309' : '#0284c7');
+  const btnSim = q('btnServoSim');
+  if (state.servoCyclePhase === 1){
+    q('mechStateLbl').textContent = `APPLYING ${Math.round(deg)}° → ${state.brakeAngle}°`;
+    q('mechStateLbl').style.color = '#d97706';
+    if (btnSim) btnSim.textContent = `⏳ Applying brake... ${Math.round(deg)}° / ${state.brakeAngle}°`;
+  } else if (state.servoCyclePhase === 2){
+    const rem = Math.max(0, (state.servoHoldMs - (now - state.servoCycleStartMs)) / 1000).toFixed(1);
+    q('mechStateLbl').textContent = `HOLDING ${state.brakeAngle}° (${rem}s)`;
+    q('mechStateLbl').style.color = '#dc2626';
+    if (btnSim) btnSim.textContent = `🛑 Holding ${state.brakeAngle}° — ${rem}s left`;
+  } else if (state.servoCyclePhase === 3){
+    q('mechStateLbl').textContent = `RELEASING ${Math.round(deg)}° → ${state.restAngle}°`;
+    q('mechStateLbl').style.color = '#0284c7';
+    if (btnSim) btnSim.textContent = `↩ Releasing brake... ${Math.round(deg)}° → ${state.restAngle}°`;
+  } else {
+    q('mechStateLbl').textContent = clamped ? 'CLAMPED — BRAKING' : (frac > 0.15 ? 'ENGAGING...' : 'RELEASED');
+    q('mechStateLbl').style.color = clamped ? '#dc2626' : (ac === 3 ? '#b45309' : '#0284c7');
+    if (btnSim) btnSim.innerHTML = `&#9654; Test Servo Brake Cycle (${state.restAngle}&deg; &rarr; ${state.brakeAngle}&deg; &rarr; Hold ${(state.servoHoldMs/1000).toFixed(1)}s &rarr; ${state.restAngle}&deg;)`;
+  }
 }
 
 // Restore saved ESP32 personal IP if available
