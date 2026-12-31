@@ -480,10 +480,13 @@ details[open] summary{color:#0f172a}
       </div>
     </div>
     <div class="hdr-right">
-      <button class="pill" id="audioPill" onclick="toggleAudio()" title="Toggle simulated buzzer & tire audio">
-        <span id="audioTxt">&#128263; Sound</span>
+      <button class="pill" id="audioPill" onclick="toggleAudio()" title="Mute/Unmute browser speaker sound (software)">
+        <span id="audioTxt">&#128263; PC Sound</span>
       </button>
-      <button class="pill" onclick="toggleWifi()" title="Simulate Wi-Fi connected vs searching">
+      <button class="pill" id="hwBuzPill" onclick="toggleHwBuzzer()" title="Mute/Unmute the physical ESP32 hardware buzzer">
+        <span id="hwBuzTxt">&#128276; HW Buzzer</span>
+      </button>
+      <button class="pill" onclick="toggleWifi()" title="Check ESP32 connection status">
         <span id="wifiDot" class="dot blue-on"></span>
         <span id="wifiTxt" class="hide-xs">Wi-Fi ON</span>
       </button>
@@ -815,6 +818,7 @@ const state = {
   alertUntil: 0,
   sparkUntil: 0,
   audioOn: false,
+  hwBuzzerMuted: false,
   exhaustTimer: 0,
 
   trails: [],
@@ -868,12 +872,40 @@ function toggleAudio(){
   state.audioOn = !state.audioOn;
   if (state.audioOn){
     ensureAudio();
-    q('audioTxt').innerHTML = '&#128266; Sound ON';
+    q('audioTxt').innerHTML = '&#128266; PC Sound';
     q('audioPill').classList.add('active-audio');
   } else {
     if (gain) gain.gain.value = 0;
-    q('audioTxt').innerHTML = '&#128263; Sound';
+    q('audioTxt').innerHTML = '&#128263; PC Sound';
     q('audioPill').classList.remove('active-audio');
+  }
+}
+function updateHwBuzzerUi(){
+  const p = q('hwBuzPill'), t = q('hwBuzTxt');
+  if (!p || !t) return;
+  if (state.hwBuzzerMuted){
+    t.innerHTML = '&#128277; HW Muted';
+    p.style.borderColor = '#dc2626';
+    p.style.background = '#fef2f2';
+    p.style.color = '#b91c1c';
+  } else {
+    t.innerHTML = '&#128276; HW Buzzer';
+    p.style.borderColor = '';
+    p.style.background = '';
+    p.style.color = '';
+  }
+}
+function toggleHwBuzzer(){
+  const nextMute = !state.hwBuzzerMuted;
+  state.hwBuzzerMuted = nextMute;
+  updateHwBuzzerUi();
+  if (shouldSendToEsp()){
+    espSend('/api/buzzer?mute=' + (nextMute ? 1 : 0));
+    log(nextMute ? '[LIVE] Hardware ESP32 buzzer MUTED.' : '[LIVE] Hardware ESP32 buzzer UNMUTED.');
+  } else if (state.controlMode === 'live'){
+    log('⚠ LIVE mode: ESP32 not connected yet — connect ESP32 to mute/unmute hardware buzzer.');
+  } else {
+    log(nextMute ? '[SIMULATION] Buzzer muted (local preview).' : '[SIMULATION] Buzzer unmuted (local preview).');
   }
 }
 function toggleWifi(){
@@ -1046,6 +1078,10 @@ function applyCloudStatus(d){
         state.lastSeenAck = d.lastAck;
         console.log('[ESP32 ACK]', d.lastAck);
       }
+      if (typeof d.buzzerMuted === 'boolean'){
+        state.hwBuzzerMuted = d.buzzerMuted;
+        updateHwBuzzerUi();
+      }
       if (d.event) log('[ESP32 LIVE] ' + d.event);
     }
   } else {
@@ -1081,6 +1117,10 @@ function applyEspStatus(d){
     q('lblRest').innerHTML = state.restAngle + '&deg;';
     q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
     if (state.servoCyclePhase === 0) setServoTarget(d.servoAngle ?? state.servoTarget);
+    if (typeof d.buzzerMuted === 'boolean'){
+      state.hwBuzzerMuted = d.buzzerMuted;
+      updateHwBuzzerUi();
+    }
     if (d.event) log('[ESP32] ' + d.event);
   }
 }
@@ -1668,7 +1708,9 @@ function tick(now){
 
   // Buzzer Audio (Case 1 engine hum, Case 2 short beep while moving, Case 3 long beep + emergency alert)
   let buzLabel = 'SILENT', freq = 0, vol = 0, isBeepMode = false;
-  if (now < state.alertUntil){
+  if (state.hwBuzzerMuted && state.controlMode === 'live'){
+    buzLabel = 'MUTED';
+  } else if (now < state.alertUntil){
     const el = 380 - (state.alertUntil - now);
     buzLabel = 'EMERGENCY BEEP';
     isBeepMode = true;

@@ -61,6 +61,7 @@ function currentStatusPayload() {
       ip: '',
       rssi: 0,
       buzzer: 'SILENT',
+      buzzerMuted: false,
       event: online ? 'Connected to ESP32' : 'Waiting for ESP32 cloud sync...'
     })
   };
@@ -148,6 +149,13 @@ const server = http.createServer((req, res) => {
     if (t === 'rest' || t === 'brake' || t === 'cycle') {
       enqueueCmd(`SERVO:${t}`);
     }
+    sendJson(res, 200, currentStatusPayload());
+    return;
+  }
+
+  if (pathname === '/api/buzzer') {
+    const m = parseInt(params.get('mute') || '0', 10) ? 1 : 0;
+    enqueueCmd(`BUZZER:${m}`);
     sendJson(res, 200, currentStatusPayload());
     return;
   }
