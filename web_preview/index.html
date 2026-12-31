@@ -1042,6 +1042,10 @@ function applyCloudStatus(d){
       q('lblRest').innerHTML = state.restAngle + '&deg;';
       q('lblBrake').innerHTML = state.brakeAngle + '&deg;';
       if (state.servoCyclePhase === 0) setServoTarget(d.servoAngle ?? state.servoTarget);
+      if (d.lastAck && d.lastAck !== state.lastSeenAck){
+        state.lastSeenAck = d.lastAck;
+        console.log('[ESP32 ACK]', d.lastAck);
+      }
       if (d.event) log('[ESP32 LIVE] ' + d.event);
     }
   } else {
@@ -1219,13 +1223,30 @@ function startServoBrakeCycle(withBeep){
   }
 }
 function runServoBrakeTest(){
-  if (shouldSendToEsp()){
-    espSend('/api/servo?test=cycle');
-    startServoBrakeCycle(true);
-    log(`[LIVE ESP32] Servo Brake Cycle triggered: ${state.restAngle}° → ${state.brakeAngle}° → Hold ${(state.servoHoldMs/1000).toFixed(1)}s → ${state.restAngle}°`);
+  if (state.controlMode === 'live'){
+    // In LIVE mode, ALWAYS transmit to the ESP32 and clearly report if not connected!
+    if (!state.espConnected || (!state.espBaseUrl && !state.cloudMode)){
+      log('⚠ LIVE mode: ESP32 is NOT connected! Cannot move real servo. Connect ESP32 or switch to SIMULATION.');
+      return;
+    }
+    const url = espApiBase() + '/api/servo?test=cycle';
+    log(`[LIVE TX] Sending SERVO:cycle to ESP32 (${state.cloudMode ? 'Cloud' : state.espBaseUrl})...`);
+    fetch(url, {cache:'no-store'})
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(d => {
+        if (state.cloudMode) applyCloudStatus(d);
+        else applyEspStatus(d);
+        // Start smooth local mirror animation right as command is confirmed sent
+        startServoBrakeCycle(true);
+        log(`[LIVE TX OK] Command sent to ESP32! Moving real servo ${state.restAngle}° → ${state.brakeAngle}° → Hold ${(state.servoHoldMs/1000).toFixed(1)}s → ${state.restAngle}°`);
+      })
+      .catch(err => {
+        log(`⚠ LIVE TX FAILED (${err.message || 'network error'}) — real servo did NOT receive command!`);
+      });
   } else {
+    // SIMULATION mode: visual/audio only, NEVER transfers to ESP32
     startServoBrakeCycle(true);
-    log(`[BRAKE TEST] Servo gradually applying ${state.restAngle}° → ${state.brakeAngle}° → Hold ${(state.servoHoldMs/1000).toFixed(1)}s → ${state.restAngle}°`);
+    log(`[SIMULATION] Servo cycle ${state.restAngle}° → ${state.brakeAngle}° → Hold ${(state.servoHoldMs/1000).toFixed(1)}s → ${state.restAngle}° (not sent to ESP32)`);
   }
 }
 

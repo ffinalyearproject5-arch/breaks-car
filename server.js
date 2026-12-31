@@ -30,6 +30,7 @@ function enqueueCmd(line) {
   if (!line) return;
   cmdQueue.push(line);
   if (cmdQueue.length > 12) cmdQueue.shift();
+  console.log('[QUEUE]', line, '| total:', cmdQueue.length);
 }
 
 function currentStatusPayload() {
@@ -99,6 +100,7 @@ const server = http.createServer((req, res) => {
         lastEspSeenMs = Date.now();
       }
       const out = cmdQueue.length ? cmdQueue.join('\n') : 'OK';
+      if (cmdQueue.length) console.log('[SYNC TX -> ESP32]', cmdQueue.join(' | '));
       cmdQueue = [];
       cors(res);
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
